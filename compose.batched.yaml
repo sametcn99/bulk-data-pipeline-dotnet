@@ -1,0 +1,11 @@
+# Layer over compose.yaml. Set DB_MAX_AUTO_PREPARE=64 for the measured profile.
+services:
+  worker:
+    environment:
+      IMPORT_SET_BASED: "1"
+      IMPORT_SET_BASED_ERRORS: "1"
+      IMPORT_DUPLICATE_MODE: "${IMPORT_DUPLICATE_MODE:-preflight}"
+      IMPORT_BATCH_SIZE: "1000"
+      EF_MAX_BATCH_SIZE: ""
+      DOTNET_TieredCompilation: "1"
+      DOTNET_GCLOHThreshold: "100000"

@@ -1,0 +1,2453 @@
+{
+  "repository": "https://github.com/sametcn99/bulk-data-pipeline",
+  "commit": "9191414a17bbb63926b62f03bbabf151d395a073",
+  "purpose": "Expected results for independent .NET acceptance tests. Start each case with empty tables. Match only listed summary fields. Compare all error pages concatenated in order. Hash the decoded HTTP entity bytes of the UTF-8 CRLF CSV, without a BOM.",
+  "method": "Ran the original TypeScript header reader, CSV parser, validator, reason mapper and CSV formatter. Modeled empty-file handling, first-valid National ID deduplication, final status, report layout and HTTP behavior from source. These are predictions, not captured HTTP or database results.",
+  "cases": [
+    {
+      "path": "samples/customers-10000-clean.csv",
+      "bytes": 979193,
+      "sha256": "3d862c5674b0f86f62a5b0954b66d7cb2275d157b2c58d57ecf104c0d4426f83",
+      "upload": {
+        "http": 202
+      },
+      "summary": {
+        "status": "completed",
+        "totalRecords": 10000,
+        "processedRecords": 10000,
+        "successfulRecords": 10000,
+        "invalidRecords": 0,
+        "duplicateRecords": 0,
+        "failureCode": null,
+        "failureLineNumber": null
+      },
+      "errors": [],
+      "report": {
+        "http": 200,
+        "rows": 0,
+        "bytes": 63,
+        "sha256": "41d1707d5d0a3237ef82f8679a2221d48242750165c85e5fa0fb3324b132cc06"
+      }
+    },
+    {
+      "path": "samples/customers-10000.csv",
+      "bytes": 998784,
+      "sha256": "1ebc910a65521187033a825446aa34a550edc710d59aa30a6dfe9c039241b3bc",
+      "upload": {
+        "http": 202
+      },
+      "summary": {
+        "status": "partially_completed",
+        "totalRecords": 10000,
+        "processedRecords": 10000,
+        "successfulRecords": 9800,
+        "invalidRecords": 100,
+        "duplicateRecords": 100,
+        "failureCode": null,
+        "failureLineNumber": null
+      },
+      "errors": [
+        {
+          "recordNumber": 3,
+          "lineNumber": 3,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 101,
+          "lineNumber": 101,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 102,
+          "lineNumber": 102,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 201,
+          "lineNumber": 201,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 202,
+          "lineNumber": 202,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 301,
+          "lineNumber": 301,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 302,
+          "lineNumber": 302,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 401,
+          "lineNumber": 401,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 402,
+          "lineNumber": 402,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 501,
+          "lineNumber": 501,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 502,
+          "lineNumber": 502,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 601,
+          "lineNumber": 601,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 602,
+          "lineNumber": 602,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 701,
+          "lineNumber": 701,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 702,
+          "lineNumber": 702,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 801,
+          "lineNumber": 801,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 802,
+          "lineNumber": 802,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 901,
+          "lineNumber": 901,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 902,
+          "lineNumber": 902,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1001,
+          "lineNumber": 1001,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1002,
+          "lineNumber": 1002,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1101,
+          "lineNumber": 1101,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1102,
+          "lineNumber": 1102,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1201,
+          "lineNumber": 1201,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1202,
+          "lineNumber": 1202,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1301,
+          "lineNumber": 1301,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1302,
+          "lineNumber": 1302,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1401,
+          "lineNumber": 1401,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1402,
+          "lineNumber": 1402,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1501,
+          "lineNumber": 1501,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1502,
+          "lineNumber": 1502,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1601,
+          "lineNumber": 1601,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1602,
+          "lineNumber": 1602,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1701,
+          "lineNumber": 1701,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1702,
+          "lineNumber": 1702,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1801,
+          "lineNumber": 1801,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1802,
+          "lineNumber": 1802,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1901,
+          "lineNumber": 1901,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 1902,
+          "lineNumber": 1902,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2001,
+          "lineNumber": 2001,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2002,
+          "lineNumber": 2002,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2101,
+          "lineNumber": 2101,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2102,
+          "lineNumber": 2102,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2201,
+          "lineNumber": 2201,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2202,
+          "lineNumber": 2202,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2301,
+          "lineNumber": 2301,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2302,
+          "lineNumber": 2302,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2401,
+          "lineNumber": 2401,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2402,
+          "lineNumber": 2402,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2501,
+          "lineNumber": 2501,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2502,
+          "lineNumber": 2502,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2601,
+          "lineNumber": 2601,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2602,
+          "lineNumber": 2602,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2701,
+          "lineNumber": 2701,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2702,
+          "lineNumber": 2702,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2801,
+          "lineNumber": 2801,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2802,
+          "lineNumber": 2802,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2901,
+          "lineNumber": 2901,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 2902,
+          "lineNumber": 2902,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3001,
+          "lineNumber": 3001,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3002,
+          "lineNumber": 3002,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3101,
+          "lineNumber": 3101,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3102,
+          "lineNumber": 3102,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3201,
+          "lineNumber": 3201,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3202,
+          "lineNumber": 3202,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3301,
+          "lineNumber": 3301,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3302,
+          "lineNumber": 3302,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3401,
+          "lineNumber": 3401,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3402,
+          "lineNumber": 3402,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3501,
+          "lineNumber": 3501,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3502,
+          "lineNumber": 3502,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3601,
+          "lineNumber": 3601,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3602,
+          "lineNumber": 3602,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3701,
+          "lineNumber": 3701,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3702,
+          "lineNumber": 3702,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3801,
+          "lineNumber": 3801,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3802,
+          "lineNumber": 3802,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3901,
+          "lineNumber": 3901,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3902,
+          "lineNumber": 3902,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4001,
+          "lineNumber": 4001,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4002,
+          "lineNumber": 4002,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4101,
+          "lineNumber": 4101,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4102,
+          "lineNumber": 4102,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4201,
+          "lineNumber": 4201,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4202,
+          "lineNumber": 4202,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4301,
+          "lineNumber": 4301,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4302,
+          "lineNumber": 4302,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4401,
+          "lineNumber": 4401,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4402,
+          "lineNumber": 4402,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4501,
+          "lineNumber": 4501,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4502,
+          "lineNumber": 4502,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4601,
+          "lineNumber": 4601,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4602,
+          "lineNumber": 4602,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4701,
+          "lineNumber": 4701,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4702,
+          "lineNumber": 4702,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4801,
+          "lineNumber": 4801,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4802,
+          "lineNumber": 4802,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4901,
+          "lineNumber": 4901,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4902,
+          "lineNumber": 4902,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5001,
+          "lineNumber": 5001,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5002,
+          "lineNumber": 5002,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5101,
+          "lineNumber": 5101,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5102,
+          "lineNumber": 5102,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5201,
+          "lineNumber": 5201,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5202,
+          "lineNumber": 5202,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5301,
+          "lineNumber": 5301,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5302,
+          "lineNumber": 5302,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5401,
+          "lineNumber": 5401,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5402,
+          "lineNumber": 5402,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5501,
+          "lineNumber": 5501,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5502,
+          "lineNumber": 5502,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5601,
+          "lineNumber": 5601,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5602,
+          "lineNumber": 5602,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5701,
+          "lineNumber": 5701,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5702,
+          "lineNumber": 5702,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5801,
+          "lineNumber": 5801,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5802,
+          "lineNumber": 5802,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5901,
+          "lineNumber": 5901,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 5902,
+          "lineNumber": 5902,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6001,
+          "lineNumber": 6001,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6002,
+          "lineNumber": 6002,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6101,
+          "lineNumber": 6101,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6102,
+          "lineNumber": 6102,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6201,
+          "lineNumber": 6201,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6202,
+          "lineNumber": 6202,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6301,
+          "lineNumber": 6301,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6302,
+          "lineNumber": 6302,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6401,
+          "lineNumber": 6401,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6402,
+          "lineNumber": 6402,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6501,
+          "lineNumber": 6501,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6502,
+          "lineNumber": 6502,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6601,
+          "lineNumber": 6601,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6602,
+          "lineNumber": 6602,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6701,
+          "lineNumber": 6701,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6702,
+          "lineNumber": 6702,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6801,
+          "lineNumber": 6801,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6802,
+          "lineNumber": 6802,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6901,
+          "lineNumber": 6901,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 6902,
+          "lineNumber": 6902,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7001,
+          "lineNumber": 7001,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7002,
+          "lineNumber": 7002,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7101,
+          "lineNumber": 7101,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7102,
+          "lineNumber": 7102,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7201,
+          "lineNumber": 7201,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7202,
+          "lineNumber": 7202,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7301,
+          "lineNumber": 7301,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7302,
+          "lineNumber": 7302,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7401,
+          "lineNumber": 7401,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7402,
+          "lineNumber": 7402,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7501,
+          "lineNumber": 7501,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7502,
+          "lineNumber": 7502,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7601,
+          "lineNumber": 7601,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7602,
+          "lineNumber": 7602,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7701,
+          "lineNumber": 7701,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7702,
+          "lineNumber": 7702,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7801,
+          "lineNumber": 7801,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7802,
+          "lineNumber": 7802,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7901,
+          "lineNumber": 7901,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 7902,
+          "lineNumber": 7902,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8001,
+          "lineNumber": 8001,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8002,
+          "lineNumber": 8002,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8101,
+          "lineNumber": 8101,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8102,
+          "lineNumber": 8102,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8201,
+          "lineNumber": 8201,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8202,
+          "lineNumber": 8202,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8301,
+          "lineNumber": 8301,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8302,
+          "lineNumber": 8302,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8401,
+          "lineNumber": 8401,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8402,
+          "lineNumber": 8402,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8501,
+          "lineNumber": 8501,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8502,
+          "lineNumber": 8502,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8601,
+          "lineNumber": 8601,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8602,
+          "lineNumber": 8602,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8701,
+          "lineNumber": 8701,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8702,
+          "lineNumber": 8702,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8801,
+          "lineNumber": 8801,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8802,
+          "lineNumber": 8802,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8901,
+          "lineNumber": 8901,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 8902,
+          "lineNumber": 8902,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9001,
+          "lineNumber": 9001,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9002,
+          "lineNumber": 9002,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9101,
+          "lineNumber": 9101,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9102,
+          "lineNumber": 9102,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9201,
+          "lineNumber": 9201,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9202,
+          "lineNumber": 9202,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9301,
+          "lineNumber": 9301,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9302,
+          "lineNumber": 9302,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9401,
+          "lineNumber": 9401,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9402,
+          "lineNumber": 9402,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9501,
+          "lineNumber": 9501,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9502,
+          "lineNumber": 9502,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9601,
+          "lineNumber": 9601,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9602,
+          "lineNumber": 9602,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9701,
+          "lineNumber": 9701,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9702,
+          "lineNumber": 9702,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9801,
+          "lineNumber": 9801,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9802,
+          "lineNumber": 9802,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9901,
+          "lineNumber": 9901,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "BIRTH_DATE_AFTER_CREATED_DATE",
+              "message": "Birth date cannot be after the created date."
+            }
+          ]
+        },
+        {
+          "recordNumber": 9902,
+          "lineNumber": 9902,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 10001,
+          "lineNumber": 10001,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "FIRST_NAME_REQUIRED",
+              "message": "First name is required."
+            }
+          ]
+        }
+      ],
+      "report": {
+        "http": 200,
+        "rows": 200,
+        "bytes": 15923,
+        "sha256": "61540e0dd8325826d68db0f5c0e63c6a81b5538c55c4feef02c627e037c49cad"
+      }
+    },
+    {
+      "path": "samples/invalid/empty-file.csv",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "upload": {
+        "http": 422,
+        "errorCode": "CSV_EMPTY_FILE"
+      }
+    },
+    {
+      "path": "samples/invalid/header-only.csv",
+      "bytes": 81,
+      "sha256": "40d5110ab5cc3288a158b559d7bbac2eb3e6f3679c53d7b248a5f5f73861e78a",
+      "upload": {
+        "http": 202
+      },
+      "summary": {
+        "status": "failed",
+        "totalRecords": 0,
+        "processedRecords": 0,
+        "successfulRecords": 0,
+        "invalidRecords": 0,
+        "duplicateRecords": 0,
+        "failureCode": "CSV_EMPTY",
+        "failureLineNumber": null
+      },
+      "errors": [],
+      "report": {
+        "http": 200,
+        "rows": 0,
+        "bytes": 63,
+        "sha256": "41d1707d5d0a3237ef82f8679a2221d48242750165c85e5fa0fb3324b132cc06"
+      }
+    },
+    {
+      "path": "samples/invalid/invalid-rows.csv",
+      "bytes": 284,
+      "sha256": "62ea9cb15e637df47d8a3500782bd407327fb8557c4c529a63a3fc1832b9a48c",
+      "upload": {
+        "http": 202
+      },
+      "summary": {
+        "status": "failed",
+        "totalRecords": 3,
+        "processedRecords": 3,
+        "successfulRecords": 0,
+        "invalidRecords": 3,
+        "duplicateRecords": 0,
+        "failureCode": "CSV_NO_SUCCESSFUL_RECORDS",
+        "failureLineNumber": null
+      },
+      "errors": [
+        {
+          "recordNumber": 2,
+          "lineNumber": 2,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_INVALID_FORMAT",
+              "message": "National ID must contain 11 digits and cannot start with zero."
+            },
+            {
+              "code": "EMAIL_INVALID_FORMAT",
+              "message": "Email must use a valid format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 3,
+          "lineNumber": 3,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "PHONE_REQUIRED",
+              "message": "Phone number is required."
+            },
+            {
+              "code": "BIRTH_DATE_INVALID_FORMAT",
+              "message": "Birth date must be a valid date in YYYY-MM-DD format."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4,
+          "lineNumber": 4,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "CSV_COLUMN_COUNT",
+              "message": "The row must contain all eight expected columns."
+            }
+          ]
+        }
+      ],
+      "report": {
+        "http": 200,
+        "rows": 3,
+        "bytes": 443,
+        "sha256": "76af04fde87e640b69610a4ed24b300d8d56d669a3051024816054bdbbef4ff7"
+      }
+    },
+    {
+      "path": "samples/invalid/malformed-utf8.csv",
+      "bytes": 81,
+      "sha256": "fe5ebe454c8a6163a37062c09662cd5c5563b3d17dc8f328565b3e985db4130d",
+      "upload": {
+        "http": 422,
+        "errorCode": "CSV_INVALID_ENCODING",
+        "lineNumber": 1
+      }
+    },
+    {
+      "path": "samples/invalid/missing-header.csv",
+      "bytes": 152,
+      "sha256": "3d640949b03ade3c74fd080e8a925dd83f853f171b565cb473d429d26ad0e702",
+      "upload": {
+        "http": 422,
+        "errorCode": "CSV_INVALID_HEADER",
+        "lineNumber": 1
+      }
+    },
+    {
+      "path": "samples/invalid/partial-import.csv",
+      "bytes": 331,
+      "sha256": "733cf9d2efbc3d6c015d351eae7ce0ff162d888436cff37a65f59b17d99bbf00",
+      "upload": {
+        "http": 202
+      },
+      "summary": {
+        "status": "partially_completed",
+        "totalRecords": 3,
+        "processedRecords": 3,
+        "successfulRecords": 1,
+        "invalidRecords": 1,
+        "duplicateRecords": 1,
+        "failureCode": null,
+        "failureLineNumber": null
+      },
+      "errors": [
+        {
+          "recordNumber": 3,
+          "lineNumber": 3,
+          "category": "duplicate",
+          "reasons": [
+            {
+              "code": "NATIONAL_ID_DUPLICATE",
+              "message": "This National ID has already been recorded."
+            }
+          ]
+        },
+        {
+          "recordNumber": 4,
+          "lineNumber": 4,
+          "category": "invalid",
+          "reasons": [
+            {
+              "code": "EMAIL_REQUIRED",
+              "message": "Email is required."
+            }
+          ]
+        }
+      ],
+      "report": {
+        "http": 200,
+        "rows": 2,
+        "bytes": 191,
+        "sha256": "9310fd3c01d2ecdca7fe6ea83e75098e0b1dd9ea2d83a206ce7273c96058a3d4"
+      }
+    },
+    {
+      "path": "samples/invalid/unterminated-quote.csv",
+      "bytes": 112,
+      "sha256": "e2d0de79a3a30d3359cee02735290be20c313fee58023b5979fd41e8d003281c",
+      "upload": {
+        "http": 202
+      },
+      "summary": {
+        "status": "failed",
+        "totalRecords": null,
+        "processedRecords": 0,
+        "successfulRecords": 0,
+        "invalidRecords": 0,
+        "duplicateRecords": 0,
+        "failureCode": "CSV_INVALID_SYNTAX",
+        "failureLineNumber": 2
+      },
+      "errors": [],
+      "report": {
+        "http": 200,
+        "rows": 0,
+        "bytes": 63,
+        "sha256": "41d1707d5d0a3237ef82f8679a2221d48242750165c85e5fa0fb3324b132cc06"
+      }
+    }
+  ]
+}

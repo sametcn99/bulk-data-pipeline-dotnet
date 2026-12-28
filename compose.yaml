@@ -1,0 +1,68 @@
+name: bulk-data-pipeline-dotnet
+x-settings: &settings
+  ConnectionStrings__Pipeline: "Host=db;Database=pipeline;Username=pipeline;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD};Max Auto Prepare=${DB_MAX_AUTO_PREPARE:-0};Auto Prepare Min Usages=3"
+  UPLOAD_DIR: /uploads
+  DOTNET_PROCESSOR_COUNT: '1'
+x-runtime: &runtime
+  image: mcr.microsoft.com/dotnet/aspnet:10.0.16
+  working_dir: /app
+  networks: [backend]
+  environment: *settings
+services:
+  db:
+    image: postgres:18.7-bookworm
+    networks: [backend]
+    environment:
+      POSTGRES_DB: pipeline
+      POSTGRES_USER: pipeline
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [database:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "pipeline", "-d", "pipeline", "-h", "127.0.0.1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  migrate:
+    <<: *runtime
+    volumes: [./.publish/api:/app:ro]
+    command: ["dotnet","BulkDataPipeline.Api.dll","--migrate"]
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    <<: *runtime
+    command: ["dotnet","BulkDataPipeline.Api.dll"]
+    environment:
+      <<: *settings
+      ASPNETCORE_URLS: http://+:8080
+      API_PORT: ${API_PORT:-3001}
+      DEMO_AUTH_USERNAME: ${DEMO_AUTH_USERNAME:-demo}
+      DEMO_AUTH_PASSWORD: ${DEMO_AUTH_PASSWORD:?Set DEMO_AUTH_PASSWORD}
+    volumes: [./.publish/api:/app:ro,uploads:/uploads]
+    ports: ["127.0.0.1:${API_PORT:-3001}:8080"]
+    networks: [backend, default]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  worker:
+    environment:
+      <<: *settings
+      IMPORT_PROFILE: "${IMPORT_PROFILE:-0}"
+      IMPORT_SET_BASED_ERRORS: "${IMPORT_SET_BASED_ERRORS:-0}"
+      IMPORT_SET_BASED: "${IMPORT_SET_BASED:-0}"
+      IMPORT_ALLOCATIONS: "${IMPORT_ALLOCATIONS:-0}"
+      IMPORT_INSERT_MODEL: "${IMPORT_INSERT_MODEL:-0}"
+      IMPORT_DUPLICATE_MODE: "${IMPORT_DUPLICATE_MODE:-}"
+      IMPORT_OPTIMISTIC_INSERTS: "${IMPORT_OPTIMISTIC_INSERTS:-0}"
+      DOTNET_TieredCompilation: "${WORKER_TIERED:-1}"
+      EF_MAX_BATCH_SIZE: "${EF_MAX_BATCH_SIZE:-}"
+      IMPORT_BATCH_SIZE: ${IMPORT_BATCH_SIZE:-1000}
+    <<: *runtime
+    command: ["dotnet","BulkDataPipeline.Worker.dll"]
+    volumes: [./.publish/worker:/app:ro,uploads:/uploads:ro]
+    restart: unless-stopped
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+networks:
+  backend: {internal: true}
+volumes:
+  database:
+  uploads:

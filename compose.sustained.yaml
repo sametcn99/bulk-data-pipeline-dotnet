@@ -1,0 +1,11 @@
+# Apply with DB_MAX_AUTO_PREPARE=64 and the base Compose file.
+services:
+  worker:
+    environment:
+      IMPORT_INSERT_MODEL: "1"
+      IMPORT_OPTIMISTIC_INSERTS: "1"
+      DOTNET_TieredCompilation: "1"
+      # Runtime environment values use hexadecimal. 0x100000 = 1 MiB.
+      DOTNET_GCLOHThreshold: "100000"
+      IMPORT_BATCH_SIZE: "1000"
+      EF_MAX_BATCH_SIZE: ""

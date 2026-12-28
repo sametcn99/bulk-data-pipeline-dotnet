@@ -1,0 +1,254 @@
+--- a/src/BulkDataPipeline.Core/Csv.cs
++++ b/src/BulkDataPipeline.Core/Csv.cs
+@@ -1,4 +1,3 @@
+-using System.Buffers;
+ using System.Globalization;
+ using System.Text;
+ using System.Text.RegularExpressions;
+@@ -10,7 +9,7 @@
+     public int Line => line;
+ }
+ 
+-public readonly record struct Row(int Number, int Line, long Offset, int NextLine, string[] Fields);
++public record Row(int Number, int Line, long Offset, int NextLine, string[] Fields);
+ 
+ public record Checkpoint(long Offset, int NextLine, int[] Order, string Identity, int RecordNumber);
+ 
+@@ -31,49 +30,12 @@
+ 
+     public static int[] Columns(Row? header)
+     {
+-        if (header is not { Fields.Length: 8 } row)
++        if (header == null || header.Fields.Length != 8)
+             throw new CsvFailure("CSV_INVALID_HEADER", 1);
+-        var order = Header.Select(h => Array.IndexOf(row.Fields, h)).ToArray();
++        var order = Header.Select(h => Array.IndexOf(header.Fields, h)).ToArray();
+         if (order.Contains(-1))
+             throw new CsvFailure("CSV_INVALID_HEADER", 1);
+         return order;
+-    }
+-
+-    // Only consume a whole, unquoted, eight-column record already in this
+-    // block. All other cases use the original state machine (including a CRLF
+-    // split between blocks). A failed probe must not advance the checkpoint.
+-    static int SimpleRecord(ReadOnlySpan<byte> bytes, int line, out string[] fields)
+-    {
+-        fields = [];
+-        var end = bytes.IndexOfAny((byte)'\n', (byte)'"');
+-        if (end < 0 || bytes[end] != '\n')
+-            return 0;
+-        var data = bytes[..end];
+-        if (!data.IsEmpty && data[^1] == '\r')
+-            data = data[..^1];
+-        if (data.Length > 16384)
+-            return 0;
+-        Span<Range> columns = stackalloc Range[8];
+-        int count = 0;
+-        foreach (var range in data.Split((byte)','))
+-        {
+-            if (count == columns.Length)
+-                return 0;
+-            columns[count++] = range;
+-        }
+-        if (count != 8)
+-            return 0;
+-        fields = new string[8];
+-        try
+-        {
+-            for (int i = 0; i < 8; i++)
+-                fields[i] = Utf8.GetString(data[columns[i]]);
+-        }
+-        catch (DecoderFallbackException)
+-        {
+-            throw new CsvFailure("CSV_INVALID_ENCODING", line);
+-        }
+-        return end + 1;
+     }
+ 
+     // Count consumed bytes explicitly. FileStream may have already buffered later records.
+@@ -129,24 +91,6 @@
+         }
+         while (true)
+         {
+-            if (length == 0 && cursor < buffered)
+-            {
+-                int consumed = SimpleRecord(
+-                    buffer.AsSpan(cursor, buffered - cursor),
+-                    start,
+-                    out var simple
+-                );
+-                if (consumed > 0)
+-                {
+-                    if (++number > 1000001)
+-                        throw new CsvFailure("CSV_TOO_MANY_RECORDS", start);
+-                    offset += consumed;
+-                    cursor += consumed;
+-                    yield return new Row(number, start, offset, ++line, simple);
+-                    start = line;
+-                    continue;
+-                }
+-            }
+             int ch = Next();
+             if (ch == -1 && length == 0)
+                 yield break;
+@@ -220,50 +164,12 @@
+         "BIRTH_DATE",
+         "CREATED_DATE",
+     ];
+-    static readonly Regex VisibleText = new(@"[^\s\p{Cf}\uFE00-\uFE0F]");
+-    const string AlphaNumeric = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+-    static readonly SearchValues<char> LocalChars = SearchValues.Create(
+-        AlphaNumeric + ".!#$%&'*+/=?^_`{|}~-"
++    const string Atom = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+";
++    const string Label = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
++    static readonly Regex Email = new(
++        $"^{Atom}([.]{Atom})*@{Label}([.]{Label})+$",
++        RegexOptions.NonBacktracking
+     );
+-    static readonly SearchValues<char> LabelChars = SearchValues.Create(AlphaNumeric + "-");
+-
+-    static bool IsEmail(ReadOnlySpan<char> value)
+-    {
+-        if (value.Length > 254)
+-            return false;
+-        int at = value.IndexOf('@');
+-        if (at is < 1 or > 64)
+-            return false;
+-        var local = value[..at];
+-        if (
+-            local[0] == '.'
+-            || local[^1] == '.'
+-            || local.Contains("..", StringComparison.Ordinal)
+-            || local.ContainsAnyExcept(LocalChars)
+-        )
+-            return false;
+-        var domain = value[(at + 1)..];
+-        int count = 0;
+-        foreach (var part in domain.Split('.'))
+-        {
+-            var label = domain[part];
+-            if (
+-                label.Length is 0 or > 63
+-                || label[0] == '-'
+-                || label[^1] == '-'
+-                || label.ContainsAnyExcept(LabelChars)
+-            )
+-                return false;
+-            count++;
+-        }
+-        return count >= 2;
+-    }
+-
+-    static readonly string[] Required = Keys.Select(k => k + "_REQUIRED").ToArray();
+-    static readonly string[] Invalid = Keys.Select(
+-            (k, i) => k + (i < 3 ? "_INVALID_CHARACTER" : "_INVALID_FORMAT")
+-        )
+-        .ToArray();
+ 
+     public static bool Unsafe(char c) =>
+         char.IsControl(c)
+@@ -293,39 +199,24 @@
+     {
+         if (raw.Length != 8)
+             return (null, ["CSV_COLUMN_COUNT"]);
+-        // Keep the unmodified input for duplicate and invalid-row reports.
+-        // Most valid rows need neither a trimmed copy nor a reason collection.
+-        var v = raw;
+-        List<string>? errors = null;
+-        Span<DateOnly> dates = stackalloc DateOnly[2];
+-        bool bothDatesValid = true;
++        var v = new string[8];
++        var errors = new List<string>();
++        var dates = new DateOnly[2];
+         for (int i = 0; i < 8; i++)
+         {
+-            var value = raw[i].Trim();
+-            if (i < 6 && value.Length != raw[i].Length)
+-            {
+-                if (ReferenceEquals(v, raw))
+-                    v = (string[])raw.Clone();
+-                v[i] = value;
+-            }
++            var value = v[i] = raw[i].Trim();
+             var control = HasControl(raw[i]);
+-            if (!control && value.Length == 0)
+-            {
+-                (errors ??= new()).Add(Required[i]);
+-                if (i >= 6)
+-                    bothDatesValid = false;
++            if (!control && value == "")
++            {
++                errors.Add(Keys[i] + "_REQUIRED");
+                 continue;
+             }
+             bool ok = i switch
+             {
+-                < 3 => value.AsSpan().ContainsAnyInRange('!', '~') || VisibleText.IsMatch(value),
+-                3 => value.Length == 11
+-                    && value[0] != '0'
+-                    && !value.AsSpan().ContainsAnyExceptInRange('0', '9'),
+-                4 => IsEmail(value),
+-                5 => value.Length is >= 9 and <= 16
+-                    && value[0] == '+'
+-                    && !value.AsSpan(1).ContainsAnyExceptInRange('0', '9'),
++                < 3 => Regex.IsMatch(value, @"[^\s\p{Cf}\uFE00-\uFE0F]"),
++                3 => Regex.IsMatch(value, "^[1-9][0-9]{10}$"),
++                4 => value.Length <= 254 && value.IndexOf('@') <= 64 && Email.IsMatch(value),
++                5 => Regex.IsMatch(value, "^[+][0-9]{8,15}$"),
+                 _ => DateOnly.TryParseExact(
+                     value,
+                     "yyyy-MM-dd",
+@@ -334,14 +225,21 @@
+                     out dates[i - 6]
+                 ),
+             };
+-            if (i >= 6 && !ok)
+-                bothDatesValid = false;
+             if (control || !ok)
+-                (errors ??= new()).Add(Invalid[i]);
+-        }
+-        if (bothDatesValid && dates[0] > dates[1])
+-            (errors ??= new()).Add("BIRTH_DATE_AFTER_CREATED_DATE");
+-        if (errors != null)
++                errors.Add(Keys[i] + (i < 3 ? "_INVALID_CHARACTER" : "_INVALID_FORMAT"));
++        }
++        if (
++            dates[0] > dates[1]
++            && DateOnly.TryParseExact(
++                v[7],
++                "yyyy-MM-dd",
++                CultureInfo.InvariantCulture,
++                DateTimeStyles.None,
++                out _
++            )
++        )
++            errors.Add("BIRTH_DATE_AFTER_CREATED_DATE");
++        if (errors.Count > 0)
+             return (null, errors.ToArray());
+         return (
+             new Customer
+--- a/src/BulkDataPipeline.Worker/ImportProcessor.cs
++++ b/src/BulkDataPipeline.Worker/ImportProcessor.cs
+@@ -52,14 +52,14 @@
+             var row = rows.Current;
+             if (batch.Count > 0 && row.Offset - start > 2097152)
+                 await Flush();
+-            if (!canonical && row.Fields.Length == 8)
+-            {
+-                var fields = new string[8];
+-                for (int i = 0; i < fields.Length; i++)
+-                    fields[i] = row.Fields[order[i]];
+-                row = row with { Fields = fields };
+-            }
+-            batch.Add(row);
++            batch.Add(
++                !canonical && row.Fields.Length == 8
++                    ? row with
++                    {
++                        Fields = order.Select(k => row.Fields[k]).ToArray(),
++                    }
++                    : row
++            );
+             if (batch.Count == policy.Size || row.Number == 1000001)
+                 await Flush();
+         }

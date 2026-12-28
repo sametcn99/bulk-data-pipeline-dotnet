@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<ItemGroup>
+  <ProjectReference Include="../../src/BulkDataPipeline.Core/BulkDataPipeline.Core.csproj" />
+  <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+  <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  <PackageReference Include="Microsoft.EntityFrameworkCore" />
+</ItemGroup></Project>

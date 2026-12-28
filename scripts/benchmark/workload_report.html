@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Bulk import performance · EF Core and NestJS</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1016;--panel:#101923;--soft:#141f2c;--border:#263747;--ink:#eef4f9;--secondary:#afc1d1;--muted:#92a7ba;--ef:#70e4ca;--nest:#b7a5ff;--warn:#ffcf86;--blue:#83bffc;--dim:#7994a9}
+*{box-sizing:border-box}html{scroll-padding:20px}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}main,header,footer{max-width:1200px;margin:auto;padding:0 38px}header{display:flex;gap:15px;justify-content:space-between;align-items:center;padding-top:27px;padding-bottom:22px;border-bottom:1px solid var(--border)}
+.brand,.eyebrow,small,.over{font-weight:640;color:var(--muted);text-transform:uppercase;font-size:11px;letter-spacing:1.55px}.brand{display:flex;align-items:center;gap:13px;color:var(--ink);font-size:12px}.sig{height:19px;width:26px;display:inline-flex;gap:3px;align-items:end}.sig i{width:6px;height:100%;border-radius:2px;background:var(--ef)}.sig i:first-child{height:43%}.sig i:nth-child(2){height:74%}.sig i:last-child{background:var(--nest)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(36px,5.7vw,70px);line-height:1.06;letter-spacing:-.053em;max-width:900px;font-weight:700;margin:13px 0 18px}h2{font-size:clamp(25px,3.1vw,35px);line-height:1.2;letter-spacing:-.032em;font-weight:650;margin:6px 0 12px}h3{font-size:18px;line-height:1.32;margin:24px 0 9px;font-weight:630}p{max-width:88ch;color:var(--secondary)}p+p{margin-top:12px}strong{color:var(--ink);font-weight:620}code{font: .93em ui-monospace,monospace;color:#d6e7fd;overflow-wrap:anywhere}a{color:var(--ef);text-decoration:none}a:hover{text-decoration:underline}.lead{font-size:clamp(17px,2vw,21px);letter-spacing:-.012em;line-height:1.52;max-width:78ch}.hero{padding-top:49px;border-top:none}.eyebrow{color:var(--ef)}.metrics{display:grid;grid-template-columns:repeat(3,1fr);grid-gap:12px;margin:29px 0 20px}.card,.panel,details{background:var(--panel);border:1px solid var(--border);border-radius:14px}.card{padding:21px 23px 22px}.card b{display:block;color:var(--ef);font-size:clamp(31px,3.5vw,44px);font-weight:590;line-height:1.2;letter-spacing:-.045em;margin:6px 0 8px}.card p,.note{font-size:14px;line-height:1.55}.card:nth-child(2) b{color:var(--blue)}.card:nth-child(3) b{font-size:clamp(25px,2.75vw,36px);line-height:1.5;white-space:nowrap}.note{color:var(--secondary);margin-top:14px;max-width:105ch}.subtle{color:var(--muted);font-size:13px}nav{display:flex;flex-wrap:wrap;gap:7px 20px;font-size:14px;margin-top:20px}nav a{color:var(--secondary)}nav a:hover{color:var(--ef)}section{border-top:1px solid var(--border);padding:41px 0}.panel{padding:22px 25px;margin-top:21px}.controls{display:flex;flex-wrap:wrap;gap:12px 17px;align-items:end}.controls label{flex:1;min-width:145px;font-size:12px;font-weight:600;color:var(--secondary)}select,button{font:inherit;border-radius:8px;padding:10px 12px;background:var(--soft);border:1px solid #3a5065;color:var(--ink);cursor:pointer}select{width:100%;display:block;margin-top:6px;font-size:14px;font-weight:520}button{font-size:13px}select:hover,button:hover{border-color:var(--ef)}:focus-visible{outline:2px solid var(--ef);outline-offset:4px}
+#bars{margin:27px 0 14px;display:grid;gap:15px}.barrow{display:grid;grid-template-columns:minmax(135px,175px) 1fr 105px;gap:12px;align-items:center;font-size:14px}.barrow b{text-align:right;font-weight:630}.track{background:#1d2b39;position:relative;height:21px;border-radius:4px}.track span{display:block;height:100%;background:var(--ef);border-radius:4px}.barrow .tag{font-weight:530}.nest{--tag:var(--nest)}.preflight{--tag:var(--blue)}.returning{--tag:var(--warn)}.optimistic{--tag:var(--ef)}.row-errors{--tag:var(--dim)}.tag{color:var(--tag);font-weight:620}.track span{background:var(--tag)}
+.wrap{max-width:100%;overflow:auto;margin:16px 0;border:1px solid var(--border);border-radius:11px}table{width:100%;border-collapse:collapse;background:var(--panel);font-size:14px;white-space:nowrap}th,td{padding:12px 15px;text-align:right;border-bottom:1px solid var(--border)}th{background:var(--soft);color:#c2d4e5;font-size:12px;font-weight:610}td:first-child,th:first-child{text-align:left}tr:last-child td{border-bottom:none}tbody tr:hover{background:#172333}.best{color:var(--ef);font-weight:620}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.grid>*{min-width:0}.grid .panel{margin-top:0}.grid h3{margin-top:0}.grid p{font-size:15px}.callout{padding:16px 19px;border-left:3px solid var(--ef);background:#102328;border-radius:0 9px 9px 0;margin-top:19px}.callout p{color:#d0e9e7}.callout.caution{border-color:var(--warn);background:#211f1d}.callout.caution p{color:#efdcc4}
+details{padding:18px 20px;margin:15px 0}summary{cursor:pointer;font-weight:610}summary::marker{color:var(--ef)}details p,details ul{margin-top:13px;font-size:14px}ul{padding-left:22px;color:var(--secondary)}li+li{margin-top:8px}#raw .wrap{max-height:480px}#raw thead th{position:sticky;top:0}footer{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap;font-size:13px;color:var(--muted);padding-bottom:36px}.pill{background:#16322f;color:var(--ef);border-radius:5px;display:inline-block;padding:2px 6px;font-weight:620}.tiny{font-size:12px;color:var(--muted);white-space:normal;overflow-wrap:anywhere}
+@media(max-width:750px){main,header,footer{padding-left:19px;padding-right:19px}header{padding-top:18px;padding-bottom:17px}.brand{font-size:10px;letter-spacing:1px;gap:9px}header button{padding:8px 10px;font-size:12px}.hero{padding-top:32px}.metrics,.grid{grid-template-columns:1fr;gap:11px}.metrics{margin-top:21px}.card{padding:16px 19px}.card b{font-size:32px;margin:4px 0}.panel,details{padding:16px}.barrow{grid-template-columns:1fr 92px;gap:5px 8px}.track{height:15px;grid-row:2;grid-column:1/-1}.controls{gap:10px}.controls label{min-width:100%}th,td{padding:11px 12px}section{padding:30px 0}h1{overflow-wrap:anywhere}nav{gap:7px 15px}.wrap{border-radius:8px}table{font-size:13px}td:first-child,th:first-child{position:sticky;left:0;background:var(--panel)}th:first-child{background:var(--soft)}#raw th:first-child{z-index:1}.card p{max-width:50ch}.note{font-size:13px}}
+</style>
+</head>
+<body>
+<header id="top"><div class="brand"><span class="sig" aria-hidden="true"><i></i><i></i><i></i></span>Bulk data pipeline</div><button type="button" id="save">Download JSON</button></header>
+<main>
+<section class="hero">
+<div class="eyebrow" id="stamp">PostgreSQL 18.7 · Local comparison</div>
+<h1>Bulk import performance</h1>
+<p class="lead" id="verdict"></p>
+<div class="metrics" id="metrics"></div>
+<p class="note" id="count"></p>
+<nav aria-label="Sections"><a href="#compare">Compare runs</a><a href="#million">Million rows</a><a href="#duplicates">Duplicates</a><a href="#writes">Allocations</a><a href="#scale">Index growth</a><a href="#workers">Workers</a><a href="#method">Method and data</a></nav>
+</section>
+<section id="compare">
+<div class="eyebrow">01 &nbsp; / &nbsp; Explorer</div><h2>Compare the same workload</h2>
+<p>Choose a workload and a metric. Each bar summarizes complete, uninstrumented runs. The table shows the range of elapsed times and the cost of downloading the error report separately.</p>
+<div class="panel"><div class="controls">
+<label>Experiment<select id="suite"></select></label>
+<label>Input<select id="case"></select></label>
+<label>Metric<select id="metric"></select></label>
+</div><div id="bars"></div><p id="delta" class="note" aria-live="polite"></p></div>
+<div id="overview"></div>
+<p class="note">Throughput counts every submitted record, including rejected rows. A shorter elapsed time is better. A higher row rate is better. An em dash means a measurement is inapplicable or unavailable. On a phone, scroll tables horizontally for all columns.</p>
+</section>
+<section id="million">
+<div class="eyebrow">02 &nbsp; / &nbsp; One million rows</div><h2>Ordered keys, shuffled keys and repeats</h2>
+<p>For ordered and shuffled inputs, the same customers arrive in different orders on empty tables. The repeat cases begin with 900,000 or one million customers already stored. A fully duplicate file is expected to finish with <code>CSV_NO_SUCCESSFUL_RECORDS</code>.</p>
+<div id="mainmatrix"></div>
+<h3>Matching table checks and indexes</h3><p>The original schema has more validation checks. The EF schema indexes the customer import ID as well. This control gives the two customer and error tables the same checks and index definitions in a disposable database. Each application retains its own queue and persistence logic.</p><div id="control"></div>
+<p class="note" id="controltext"></p>
+</section>
+<section id="duplicates">
+<div class="eyebrow">03 &nbsp; / &nbsp; 100,000 rows</div><h2>Where the duplicate checks pay off</h2>
+<p>Preflight queries existing IDs in each batch. Optimistic mode skips that read until a collision forces reclassification. A confirmed race after preflight switches the import to returning mode for the rest of that attempt. Returning mode asks PostgreSQL to skip conflicting keys and send their IDs back through EF. The row-error control uses optimistic customer writes and tracks each rejection separately.</p>
+<div id="mixmatrix"></div><div id="mixnote" class="callout"></div>
+<h3>What EF Core sees</h3><p>The diagnostic runs below use the same shuffled 100,000 rows. Failed commands include expected uniqueness conflicts in optimistic mode. A retry within a batch is separate from a worker restarting a job.</p>
+<div class="controls" style="margin-top:15px"><label>Diagnostic workload<select id="profile"></select></label></div>
+<div id="commands"></div>
+</section>
+<section id="writes">
+<div class="eyebrow">04 &nbsp; / &nbsp; Managed allocations</div><h2>What changed inside the worker</h2>
+<p>One isolated diagnostic pair changes only CSV decoding, validation and field ordering. Both versions use the same customer and error batching code. All three inputs produced matching customer values and exported reports.</p>
+<div id="parser"></div><p class="note" id="parsertext"></p>
+<h3>Saving rejected rows</h3>
+<p>These separate runs enable PostgreSQL statement accounting inside triggers. Compare client command counts with actual inserts into the error table. The same rows and reason codes must survive in both implementations.</p><div id="statements"></div>
+<h3>Inside <code>SaveChangesAsync</code></h3>
+<p>The first interval ends when EF begins its first command for a save. The next counts allocations during command execution. Remaining allocations include processing the results and work between commands. Each total covers every save for the whole file.</p>
+<div id="saveparts"></div><p class="note">Allocations use decimal MB. A process-wide counter follows the worker across async continuations. Reading, validation and classification use current-thread counters for synchronous sections. Profiling adds overhead and can include other worker activity. Cumulative allocations differ from resident memory.</p>
+</section>
+<section id="scale">
+<div class="eyebrow">05 &nbsp; / &nbsp; Growing tables</div><h2>Adding a million keys to a populated index</h2>
+<p>New keys are shuffled and distributed between existing keys. After each measured import, more synthetic rows bring the same table to its next starting size. Both series end with 21 million customers. Setup, counting, checks and exports run outside the timer.</p><p class="note" id="storage"></p>
+<div id="scalematrix"></div><div id="scaletext" class="callout"></div>
+<p class="note">Read counts are misses in PostgreSQL shared buffers. Some reads may be served by the OS cache. WAL measures cluster-wide movement in the log position. There is one accumulating series per stack, so use these observations as directional evidence.</p>
+</section>
+<section id="workers">
+<div class="eyebrow">06 &nbsp; / &nbsp; Worker lifecycle</div><h2>First use, contention and recovery</h2>
+<h3>First import after a worker restart</h3><p>Two fresh workers each import the shuffled million once and repeat it after a table reset. The API stays warm. Process startup is excluded and system caches stay intact.</p><div id="cold"></div>
+<p class="note">Each Δ is the first import time minus the repeat time for the same worker. A positive value means the repeat finished sooner. With two pairs, ordinary timing variation can mask or reverse a small first-use effect.</p>
+<h3>Eight uploads competing for two slots</h3><p>Four pairs of 250,000-row files share 125,000 keys within each pair. Identical shared payloads allow either file to win each key. Both contention and recovery use 768 MB of PostgreSQL shared buffers and a 2 GB WAL checkpoint target inside the same 2 GiB memory limit, with durability enabled. The harness checks customer values and the rejected payloads across all eight files. Overlap counts shared-key file pairs whose processing intervals intersected, summed across the two runs.</p>
+<div id="race"></div>
+<h3>Forced worker loss</h3><p>Once two jobs have committed data, terminate their worker without graceful shutdown and start a replacement. The clock continues through the normal lease expiry. Resume delay runs from worker loss to the first observed increase above each durable checkpoint. The first waiting job is the earliest of the six untouched files to begin processing, measured from its own upload.</p>
+<div id="crash"></div><div id="crashtext" class="callout"></div>
+</section>
+<section id="method">
+<div class="eyebrow">07 &nbsp; / &nbsp; Audit trail</div><h2>How to read the comparison</h2>
+<div id="methodnotes"></div>
+<details open><summary>Setup, timing and verification</summary><ul>
+<li>NestJS runs the original project at <code>9191414a17bbb63926b62f03bbabf151d395a073</code> on Bun 1.4.4. ASP.NET Core 10 and EF Core 10 run in Release mode. EF provider preparation uses 64 cached statements per connection after three uses, tiered compilation and a 1 MiB worker large-object threshold.</li>
+<li>Both stacks run one at a time with identical synthetic CSV bytes, 1,000-row checkpoints, a separate API and worker pinned to CPUs 2 and 3, and a private PostgreSQL 18.7 instance on CPUs 4–5 with a 2 GiB limit, fsync and synchronous commit enabled. Each stack keeps its own schema except in the matched control.</li>
+<li>Timers start with the HTTP upload and end with the first observed terminal state. The status client waits 50 ms between polls. Mean elapsed time and aggregate throughput use complete trials. CPU and sampled peak RSS cover only the worker. Error report downloads are timed separately.</li>
+<li>Input bytes, eight persisted business fields, error categories, codes and rejected payloads must match across engines. Single-file checks include physical line, record and CSV export hashes. Race outcomes compare the rejection multiset. Generated row and job identifiers are excluded from payload hashes.</li>
+<li>Database SQL for the batch views lives in EF migrations. Application code uses EF Core. The benchmark client seeds and inspects only disposable databases. Measurements reflect this machine, application design and data distribution. The small repeat counts do not support a general runtime ranking.</li>
+</ul><p id="fingerprint" class="tiny"></p></details>
+<details id="raw"><summary>All timed runs and recovery attempts</summary><div id="rawtable"></div></details>
+<noscript>Open this self-contained file with JavaScript enabled to calculate the comparisons from the embedded measurements.</noscript>
+</section>
+</main>
+<footer><span>Bulk Data Pipeline &nbsp; / &nbsp; Reproduce with scripts/benchmark</span><a href="#top">Back to top ↑</a></footer>
+<script type="application/json" id="data"><!--MEASUREMENTS--></script>
+<script>
+"use strict";
+const byId=id=>document.getElementById(id);
+const data=JSON.parse(byId('data').textContent);
+const series=data.comparisons;
+const labels={nest:'NestJS',optimistic:'EF optimistic',preflight:'EF preflight',returning:'EF returning','row-errors':'EF row errors'};
+const suites={aligned:'Matched checks and indexes',million:'Million rows · native schemas',mix:'100k · native schemas',scale:'Growing table',cold:'Worker warm-up',concurrent:'Concurrent imports'};
+const cases={random:'Shuffled keys',ordered:'Ordered keys','in-file-90':'90% repeated in file',mixed:'5% invalid',invalid:'80% invalid',cold:'First import',warm:'Repeat import','eight-files':'8 × 250k · shared keys','worker-loss':'8 × 250k · worker loss'};
+for(const n of [0,10,50,90,100])cases['db-'+n]=n+'% already stored';
+for(const n of [5,10,20])cases['spread-'+n+'m']=n+'M existing + 1M new';
+const engines=['nest','optimistic','preflight','returning','row-errors'];
+const options={seconds:'Elapsed time · s',rps:'Throughput · rows/s',workerCPU:'Worker CPU · s',peakMiB:'Peak worker RSS · MiB',walBytes:'WAL · MiB'};
+const find=(suite,engine,key)=>series.find(r=>r.suite===suite&&r.engine===engine&&r.case===key);
+const allCases=s=>[...new Set(series.filter(r=>r.suite===s).map(r=>r.case))];
+const diag=(name,key)=>data.diagnostics.find(r=>r.name===name&&r.case===key);
+const fmt=(x,n=0)=>x==null?'—':x.toLocaleString('en-US',{minimumFractionDigits:n,maximumFractionDigits:n});
+const sec=x=>x==null?'—':fmt(x,2)+' s';
+const pct=x=>fmt(Math.abs(x)*100,1)+'%';
+const mb=x=>fmt(x/1e6,2);
+const mib=x=>fmt(x/1048576,1);
+const win=(ef,ref)=>ef.rps/ref.rps-1;
+const ratioText=x=>pct(x)+(x>=0?' higher':' lower');
+const show=(id,html)=>{byId(id).innerHTML=html};
+const plain=(id,s)=>{byId(id).textContent=s};
+const tag=k=>'<span class="tag '+k+'">'+labels[k]+'</span>';
+const table=(id,headers,rows)=>{
+  const head=headers.map(h=>'<th scope="col">'+h+'</th>').join('');
+  const body=rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('');
+  show(id,'<div class="wrap" tabindex="0" role="region" aria-label="'+id+'"><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table></div>');
+};
+const fill=(id,items)=>{byId(id).replaceChildren(...Object.entries(items).map(([key,label])=>new Option(label,key)))};
+const choice=id=>byId(id).value;
+const baseline=find('aligned','nest','random'), candidate=find('aligned','optimistic','random');
+const native=find('million','optimistic','random'), nativeNest=find('million','nest','random');
+const before=diag('previous-parser','1m'), after=diag('final','1m');
+const row=diag('statement-row','invalid'), batch=diag('statement-batch','invalid');
+const headerDelta=win(candidate,baseline);
+plain('stamp','PostgreSQL 18.7   /   local HTTP benchmark   /   '+data.publishedUTC);
+show('verdict','On a shuffled million-row file with matching table checks and indexes, <strong>EF Core took '+sec(candidate.seconds)+'</strong> with optimistic batching. NestJS took <strong>'+sec(baseline.seconds)+'</strong>. Both stored the same customer values.');
+show('metrics',[
+ ['Matched million',pct(headerDelta), (headerDelta>=0?'Higher':'Lower')+' throughput for EF optimistic across '+candidate.trials+' complete runs per stack.'],
+ ['CSV and validation',pct(1-after.allocatedBytes/before.allocatedBytes),(after.allocatedBytes<before.allocatedBytes?'Less':'More')+' total managed allocation per million clean rows with the new parser and validator.'],
+ ['80,000 rejected rows',fmt(row.errorInserts.calls)+' → '+fmt(batch.errorInserts.calls),'PostgreSQL error inserts with tracked rows and the batch view. Both issued '+fmt(batch.writes)+' EF write commands.']
+].map(([name,value,note])=>'<div class="card"><small>'+name+'</small><b>'+value+'</b><p>'+note+'</p></div>').join(''));
+plain('count',fmt(data.timedRows/1e6,1)+' million timed input rows across '+fmt(data.timedFiles)+' uploads. Separate checks cover '+fmt(data.recoveryRows/1e6,1)+' million rows with worker loss and '+fmt(data.profileRows/1e6,1)+' million rows in duplicate profiles. Parser and statement diagnostics are excluded from the timed sample.');
+function chart(){
+ const s=choice('suite'), k=choice('case'), metric=choice('metric');
+ const rows=engines.map(e=>find(s,e,k)).filter(Boolean);
+ const max=Math.max(...rows.map(r=>r[metric]));
+ function format(r){const n=r[metric];return metric==='rps'?fmt(n):metric==='walBytes'?mib(n)+' MiB':metric==='peakMiB'?fmt(n,1)+' MiB':sec(n)}
+ show('bars',rows.map(r=>'<div class="barrow '+r.engine+'"><span class="tag">'+labels[r.engine]+'</span><div class="track" aria-hidden="true"><span style="width:'+(100*r[metric]/max).toFixed(3)+'%"></span></div><b>'+format(r)+'</b></div>').join(''));
+ const base=rows.find(r=>r.engine==='nest');
+ const best=rows.filter(r=>r.engine!=='nest').sort((a,b)=>b.rps-a.rps)[0];
+ plain('delta','Highest measured .NET row rate for this input · '+labels[best.engine]+' achieved '+fmt(best.rps)+' rows/s, '+ratioText(win(best,base))+' than NestJS. '+(best.trials===1?'One observation per stack.':'Compare the ranges below before interpreting small differences.'));
+ table('overview',['Writer','Runs','Mean time','Time range · s','Rows/s','CPU · s','RSS · MiB','WAL · MiB','Error export'],
+  rows.map(r=>[tag(r.engine),r.trials,sec(r.seconds),r.trials===1?'—':r.durationRange.map(t=>fmt(t,2)).join(' – '),fmt(r.rps),fmt(r.workerCPU,2),fmt(r.peakMiB,1),mib(r.walBytes),sec(r.reportSeconds)]));
+}
+function changeSuite(){
+ const s=choice('suite');
+ fill('case',Object.fromEntries(allCases(s).map(k=>[k,cases[k]])));
+ chart();
+}
+fill('suite',suites);fill('metric',options);
+byId('suite').onchange=changeSuite;byId('case').onchange=chart;byId('metric').onchange=chart;
+changeSuite();
+function matrix(id,s,keys,names=allCases(s)){
+ const entries=names.map(k=>{
+  const items=keys.map(e=>find(s,e,k)),best=Math.min(...items.map(r=>r.seconds));
+  const title=s==='aligned'?cases[k]+(k==='random'?' · 1M':' · 100k'):cases[k];
+  return [title,...items.map(r=>r.seconds===best?'<span class="best">'+sec(r.seconds)+'</span>':sec(r.seconds))];
+ });
+ table(id,['Input · mean time',...keys.map(k=>labels[k])],entries);
+}
+matrix('mainmatrix','million',engines.slice(0,4),['ordered','random','db-90','db-100']);
+matrix('control','aligned',engines.slice(0,2));
+plain('controltext','With each project’s own schema, EF optimistic reached '+fmt(native.rps)+' rows/s against '+fmt(nativeNest.rps)+' for NestJS. Its throughput was '+ratioText(win(native,nativeNest))+' with the native schemas and '+ratioText(headerDelta)+' with checks and indexes matched. The two comparisons were run separately.');
+matrix('mixmatrix','mix',engines);
+const rowRate=find('mix','row-errors','invalid'),batchRate=find('mix','optimistic','invalid');
+show('mixnote','<p>For 80,000 invalid rows, enabling error batching changed mean import time from <strong>'+sec(rowRate.seconds)+'</strong> to <strong>'+sec(batchRate.seconds)+'</strong> with the same customer strategy. That is '+fmt(batchRate.rps/rowRate.rps,2)+'× the input throughput.</p>');
+fill('profile',Object.fromEntries(allCases('mix').map(k=>[k,cases[k]])));
+function profileTable(){
+ const k=choice('profile');
+ const rows=engines.slice(1).map(e=>data.runs.find(r=>r.profile&&r.case===k&&r.engine===e));
+ table('commands',['EF mode','Batch attempts','Commands','EF writes','Failures','Save · MB','Classification · MB','Total · MB'],rows.map(r=>{
+  const p=r.profile;
+  return [tag(r.engine),fmt(p.Attempts),fmt(p.commands),fmt(p.writes),fmt(p.failures),mb(p.SaveBytes),mb(p.ClassificationBytes),mb(p.allocatedBytes)];
+ }));
+}
+byId('profile').onchange=profileTable;byId('profile').value='db-90';profileTable();
+function shift(a,b,suffix,dec=2){return [fmt(a,dec)+suffix,fmt(b,dec)+suffix,ratioText(b/a-1)]}
+table('parser',['One million clean rows','Previous CSV path','Revised CSV path','Change'],[
+ ['Total allocated',...shift(before.allocatedBytes/1e6,after.allocatedBytes/1e6,' MB')],
+ ['Reading and ordering',...shift(before.readBytes/1e6,after.readBytes/1e6,' MB')],
+ ['Validation',...shift(before.ValidationBytes/1e6,after.ValidationBytes/1e6,' MB')],
+ ['Reading time',...shift(before.readMs,after.readMs,' ms',0)],
+ ['Validation time',...shift(before.ValidationMs,after.ValidationMs,' ms',0)]]);
+plain('parsertext','Total managed allocations changed by '+mb(Math.abs(before.allocatedBytes-after.allocatedBytes))+' MB per million rows in this pair. Reading and ordering still account for '+pct(after.readBytes/after.allocatedBytes)+' of the measured total. This comparison is instrumented and has one sample per version.');
+const diagrows=['mixed','invalid'].flatMap(k=>['statement-row','statement-batch'].map(n=>diag(n,k)));
+const diagLabel=r=>fmt(r.invalid)+' · '+(r.name==='statement-row'?'tracked':'batched');
+table('statements',['Rejected · mode','EF writes','SQL error inserts','Errors stored','Save · MB','Total · MB'],
+ diagrows.map(r=>[diagLabel(r),fmt(r.writes),fmt(r.errorInserts.calls),fmt(r.errorInserts.rows),mb(r.SaveBytes),mb(r.allocatedBytes)]));
+table('saveparts',['Rejected · mode','Before first · MB','During · MB','Remaining · MB','Total · MB'],
+ diagrows.map(r=>[diagLabel(r),mb(r.beforeFirstCommandBytes),mb(r.inCommandBytes),mb(r.otherSaveBytes),mb(r.SaveBytes)]));
+plain('storage','The growing-table, contention and recovery tests share 768 MB of PostgreSQL buffers and a 2 GB WAL checkpoint target per stack. '+(data.stressStorage==='btrfs-nocow'?'These tests used disk-backed Btrfs scratch directories with copy-on-write disabled only for their disposable data files.':'These tests used private Docker volumes.')+' Fsync and synchronous commits stayed enabled. Other phases used the database image defaults on private Docker volumes.');
+const scale=['spread-5m','spread-10m','spread-20m'].flatMap(k=>engines.slice(0,2).map(e=>data.runs.find(r=>r.suite==='scale'&&r.engine===e&&r.case===k)));
+table('scalematrix',['Start · writer','Time','Rows/s','Key index · MiB','Block reads','Hit rate','WAL · MiB','Checkpoints'],scale.map(r=>{
+ const b=r.before,a=r.after,reads=a.keyReads-b.keyReads,hits=a.keyHits-b.keyHits;
+ return [fmt(r.startingRows/1e6)+'M · '+tag(r.engine),sec(r.seconds),fmt(r.rowsPerSecond),mib(b.keyIndex)+' → '+mib(a.keyIndex),fmt(reads),fmt(100*hits/(reads+hits),2)+'%',mib(a.wal-b.wal),a.checkpoints-b.checkpoints];
+}));
+const scaleEnd=scale.at(-1),scaleStart=scale[1];
+show('scaletext','<p>On the 20M-row table the new million took <strong>'+sec(scaleEnd.seconds)+'</strong> in .NET and <strong>'+sec(scale.at(-2).seconds)+'</strong> in NestJS. The .NET rate changed by '+pct(scaleEnd.rowsPerSecond/scaleStart.rowsPerSecond-1)+' '+(scaleEnd.rowsPerSecond<scaleStart.rowsPerSecond?'down':'up')+' from the 5M starting point.</p>');
+table('cold',['Writer','First mean','Repeat mean','First · rows/s','Repeat · rows/s','Pair 1 Δ','Pair 2 Δ'],engines.slice(0,2).map(e=>{
+ const a=find('cold',e,'cold'),b=find('cold',e,'warm');
+ const measured=key=>data.runs.find(x=>x.suite==='cold'&&x.engine===e&&x.case===key).seconds;
+ const delta=n=>{const d=measured('cold-'+n)-measured('warm-'+n);return (d>0?'+':'')+sec(d)};
+ return [tag(e),sec(a.seconds),sec(b.seconds),fmt(a.rps),fmt(b.rps),delta(1),delta(2)];
+}));
+table('race',['Writer','Rows/s','Mean time','Range · s','CPU · s','Peak RSS · MiB','WAL · MiB','Overlapping pairs'],engines.slice(0,4).map(e=>{
+ const r=find('concurrent',e,'eight-files');
+ const pairs=data.runs.filter(x=>x.suite==='concurrent'&&x.engine===e).flatMap(x=>x.pairOverlapSeconds);
+ return [tag(e),fmt(r.rps),sec(r.seconds),r.durationRange.map(x=>fmt(x,2)).join(' – '),fmt(r.workerCPU,2),fmt(r.peakMiB,1),mib(r.walBytes),pairs.filter(x=>x>0).length+' / '+pairs.length];
+}));
+table('crash',['Writer','Killed at','Durable rows per job','Resume delays','First waiting job','Total time','Retries'],engines.slice(0,4).map(e=>{
+ const r=data.runs.find(r=>r.engine===e&&r.suite==='recovery'),f=r.crash,keys=Object.keys(f.durableAtRestart).sort();
+ const firstWaiting=Math.min(...r.fileMetrics.filter((_,i)=>!keys.includes(String(i))).map(m=>m.queue));
+ return [tag(e),sec(f.elapsed),keys.map(k=>fmt(f.durableAtRestart[k])).join(' / '),keys.map(k=>sec(f.resumedAfterSeconds[k])).join(' / '),sec(firstWaiting),sec(r.seconds),keys.length];
+}));
+show('crashtext','<p><strong>All four replacement workers finished their queues.</strong> Each run stored 1,500,000 customers and 500,000 duplicate rejections. Two interrupted files resumed on their second attempt. The other six completed on their first. The checks found no deadlocks or mismatched payloads.</p><p>Both workers use a 60-second lease. The .NET worker reclaims the import assigned to an expired slot. The original BullMQ PostgreSQL backend requeues stalled jobs with a new sequence number. Waiting jobs of the same priority can run first. The resume delays include scheduling and execution of the next batch.</p>');
+const notes=byId('methodnotes');
+if(data.notes.length){
+ notes.className='callout caution';
+ for(const note of data.notes){const p=document.createElement('p');p.textContent=note;notes.append(p)}
+}
+plain('fingerprint','Shuffle seed '+data.inputSeed+'  ·  SHA-256 of matched check and index definitions   '+data.signature);
+table('rawtable',['Experiment','Input','Writer','Run','Rows','Saved','Invalid','Duplicates','Elapsed','Rows/s','Status p95 · ms'],
+ data.runs.filter(r=>!r.profile).map(r=>[suites[r.suite]||'Worker loss',r.suite==='cold'?r.initialState+' '+r.case.slice(-1):cases[r.case],tag(r.engine),r.trial,fmt(r.records),fmt(r.success),fmt(r.invalid),fmt(r.duplicates),sec(r.seconds),fmt(r.rowsPerSecond),fmt(r.p95ms,1)]));
+byId('save').onclick=()=>{
+ const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download='workloads.json';a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1500);
+};
+</script>
+</body>
+</html>

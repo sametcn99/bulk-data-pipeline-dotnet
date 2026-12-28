@@ -1,0 +1,82 @@
+name: Pipeline verification
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DOTNET_PROCESSOR_COUNT: 1
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.405
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.4
+      - name: Check benchmark streaming, slot overlap and resource guards
+        run: python3 -m unittest discover -s scripts/benchmark
+      - name: Compile and test the web client
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          bun run vitest run --maxWorkers=1
+      - name: Check build, tests and migrations
+        run: |
+          dotnet tool restore
+          dotnet build -m:1
+          dotnet test --no-build -m:1
+          dotnet ef migrations has-pending-model-changes --no-build -p src/BulkDataPipeline.Infrastructure
+      - name: Verify reversible batch migrations
+        run: bash scripts/check-batch-migrations.sh
+      - name: PostgreSQL and HTTP compatibility
+        run: bash scripts/smoke.sh
+      - name: Check the insert model and duplicate replay
+        env:
+          IMPORT_INSERT_MODEL: '1'
+          IMPORT_OPTIMISTIC_INSERTS: '1'
+          IMPORT_PROFILE: '1'
+        run: bash scripts/smoke.sh
+      - name: Check the EF batch view and rollback
+        env:
+          IMPORT_SET_BASED: "1"
+          IMPORT_SET_BASED_ERRORS: "1"
+          IMPORT_OPTIMISTIC_INSERTS: "1"
+        run: |
+          bash scripts/smoke.sh
+          RECOVERY_CASE=failure bash scripts/smoke.sh recovery
+      - name: Check atomic fallback after a preflight race
+        env:
+          IMPORT_SET_BASED: "1"
+          IMPORT_SET_BASED_ERRORS: "1"
+          IMPORT_DUPLICATE_MODE: preflight
+        run: bash scripts/smoke.sh
+      - name: Check returned conflicts with batched errors
+        env:
+          IMPORT_SET_BASED: "1"
+          IMPORT_SET_BASED_ERRORS: "1"
+          IMPORT_DUPLICATE_MODE: returning
+        run: |
+          bash scripts/smoke.sh
+          bash scripts/smoke.sh recovery
+          RECOVERY_CASE=failure bash scripts/smoke.sh recovery
+      - name: Recovery, stale workers and transaction rollback
+        run: |
+          bash scripts/smoke.sh recovery
+          RECOVERY_CASE=stale bash scripts/smoke.sh recovery
+          RECOVERY_CASE=failure bash scripts/smoke.sh recovery
+      - name: Repeat with the full lease
+        if: github.event_name == 'workflow_dispatch'
+        run: RECOVERY_REAL_LOCK=1 bash scripts/smoke.sh recovery

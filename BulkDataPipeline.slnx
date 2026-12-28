@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/BulkDataPipeline.Core/BulkDataPipeline.Core.csproj"/>
+  <Project Path="src/BulkDataPipeline.Infrastructure/BulkDataPipeline.Infrastructure.csproj"/>
+  <Project Path="src/BulkDataPipeline.Api/BulkDataPipeline.Api.csproj"/>
+  <Project Path="src/BulkDataPipeline.Worker/BulkDataPipeline.Worker.csproj"/>
+  <Project Path="tests/BulkDataPipeline.Tests/BulkDataPipeline.Tests.csproj"/>
+</Solution>

@@ -1,0 +1,1202 @@
+{
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/health": {
+      "get": {
+        "description": "HTTP health check that does not require authentication.",
+        "operationId": "getHealth",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The API is ready to receive requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                },
+                "example": {
+                  "status": "ok"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "summary": "Check service health",
+        "tags": [
+          "Sistem"
+        ]
+      }
+    },
+    "/api/imports": {
+      "get": {
+        "description": "Imports are sorted by upload time and UUID, newest first. Omit the cursor on the first page and use the returned nextCursor value on later pages.",
+        "operationId": "listImports",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Import UUID from the previous response nextCursor value.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "735f4805-5dbf-491d-ac3f-155ced5d86ab"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Maximum number of records returned on one page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated import history.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportHistoryPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "735f4805-5dbf-491d-ac3f-155ced5d86ab",
+                      "fileName": "sample-customers.csv",
+                      "uploadedAt": "2026-01-01T10:00:00.000Z",
+                      "startedAt": "2026-01-01T10:00:02.000Z",
+                      "finishedAt": "2026-01-01T10:00:03.000Z",
+                      "status": "partially_completed",
+                      "totalRecords": 4,
+                      "processedRecords": 4,
+                      "successfulRecords": 2,
+                      "invalidRecords": 1,
+                      "duplicateRecords": 1,
+                      "failureCode": null,
+                      "failureLineNumber": null
+                    }
+                  ],
+                  "nextCursor": "735f4805-5dbf-491d-ac3f-155ced5d86ab"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Pagination parameters are invalid or the import for the cursor could not be found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "INVALID_IMPORTS_QUERY": {
+                    "summary": "Only limit and cursor are supported. Limit must be 1–100 and cursor must be an import UUID.",
+                    "value": {
+                      "errorCode": "INVALID_IMPORTS_QUERY",
+                      "message": "Only limit and cursor are supported. Limit must be 1–100 and cursor must be an import UUID."
+                    }
+                  },
+                  "INVALID_IMPORT_CURSOR": {
+                    "summary": "The import at the pagination cursor could not be found.",
+                    "value": {
+                      "errorCode": "INVALID_IMPORT_CURSOR",
+                      "message": "The import at the pagination cursor could not be found."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Demo authentication is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "DEMO_AUTH_REQUIRED": {
+                    "summary": "Demo authentication is required.",
+                    "value": {
+                      "statusCode": 401,
+                      "errorCode": "DEMO_AUTH_REQUIRED",
+                      "message": "Demo authentication is required."
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Indicates that the browser must use Basic Auth.",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "Basic realm=\"Bulk Data Pipeline Demo\", charset=\"UTF-8\""
+              }
+            }
+          }
+        },
+        "summary": "List import history",
+        "tags": [
+          "Imports"
+        ]
+      },
+      "post": {
+        "description": "Upload one UTF-8 CSV file up to 512 MiB. The API validates the file name and header. The worker processes up to 1,000,000 data records. Track row errors and import progress in the summary.",
+        "operationId": "uploadImport",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "description": "The CSV must contain each of the eight headers in the customer row model exactly once. The sample includes synthetic valid, invalid, and duplicate rows.\n\n```csv\nCustomer ID,First Name,Last Name,National ID,Email,Phone,Birth Date,Created Date\n1,Sample,Customer,12345678901,sample@example.test,+12025550123,2000-01-01,2026-01-01\n2,Sample,Customer,12345678902,,+12025550123,2000-01-01,2026-01-01\n3,Sample,Repeat,12345678901,again@example.test,+12025550123,2000-01-01,2026-01-01\n4,Sample,Record,12345678903,record@example.test,+12025550123,2000-01-01,2026-01-01\n```",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "A non-empty file with the .csv extension."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "File saved and import queued.",
+            "headers": {
+              "Location": {
+                "description": "Path to the import summary.",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "/api/imports/735f4805-5dbf-491d-ac3f-155ced5d86ab"
+              }
+            },
+            "links": {
+              "getImport": {
+                "operationId": "getImport",
+                "description": "Link to the accepted import summary.",
+                "parameters": {
+                  "id": "$response.body#/id"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportAccepted"
+                },
+                "example": {
+                  "id": "735f4805-5dbf-491d-ac3f-155ced5d86ab"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The multipart request is invalid or the upload was interrupted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "INVALID_MULTIPART": {
+                    "summary": "A multipart/form-data request must contain exactly one file field.",
+                    "value": {
+                      "errorCode": "INVALID_MULTIPART",
+                      "message": "A multipart/form-data request must contain exactly one file field."
+                    }
+                  },
+                  "UPLOAD_INTERRUPTED": {
+                    "summary": "The upload connection was interrupted.",
+                    "value": {
+                      "errorCode": "UPLOAD_INTERRUPTED",
+                      "message": "The upload connection was interrupted."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Demo authentication is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "DEMO_AUTH_REQUIRED": {
+                    "summary": "Demo authentication is required.",
+                    "value": {
+                      "statusCode": 401,
+                      "errorCode": "DEMO_AUTH_REQUIRED",
+                      "message": "Demo authentication is required."
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Indicates that the browser must use Basic Auth.",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "Basic realm=\"Bulk Data Pipeline Demo\", charset=\"UTF-8\""
+              }
+            }
+          },
+          "403": {
+            "description": "The browser upload origin is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "DEMO_ORIGIN_FORBIDDEN": {
+                    "summary": "The upload request origin is not allowed.",
+                    "value": {
+                      "statusCode": 403,
+                      "errorCode": "DEMO_ORIGIN_FORBIDDEN",
+                      "message": "The upload request origin is not allowed."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file exceeds the size limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "FILE_TOO_LARGE": {
+                    "summary": "The file cannot exceed 536870912 bytes.",
+                    "value": {
+                      "errorCode": "FILE_TOO_LARGE",
+                      "message": "The file cannot exceed 536870912 bytes."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The CSV name, content, or header is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "CSV_INVALID_FILENAME": {
+                    "summary": "The file name must use the .csv extension and be at most 255 UTF-8 bytes. Do not use path separators, control characters, or leading or trailing spaces.",
+                    "value": {
+                      "errorCode": "CSV_INVALID_FILENAME",
+                      "message": "The file name must use the .csv extension and be at most 255 UTF-8 bytes. Do not use path separators, control characters, or leading or trailing spaces."
+                    }
+                  },
+                  "CSV_EMPTY_FILE": {
+                    "summary": "The CSV file is empty.",
+                    "value": {
+                      "errorCode": "CSV_EMPTY_FILE",
+                      "message": "The CSV file is empty."
+                    }
+                  },
+                  "CSV_INVALID_HEADER": {
+                    "summary": "The CSV must contain each of the eight expected headers exactly once.",
+                    "value": {
+                      "errorCode": "CSV_INVALID_HEADER",
+                      "message": "The CSV must contain each of the eight expected headers exactly once.",
+                      "lineNumber": 1
+                    }
+                  },
+                  "CSV_INVALID_ENCODING": {
+                    "summary": "The CSV must contain valid UTF-8 bytes.",
+                    "value": {
+                      "errorCode": "CSV_INVALID_ENCODING",
+                      "message": "The CSV must contain valid UTF-8 bytes.",
+                      "lineNumber": 1
+                    }
+                  },
+                  "CSV_INVALID_SYNTAX": {
+                    "summary": "The CSV record structure is invalid.",
+                    "value": {
+                      "errorCode": "CSV_INVALID_SYNTAX",
+                      "message": "The CSV record structure is invalid.",
+                      "lineNumber": 1
+                    }
+                  },
+                  "CSV_RECORD_TOO_LARGE": {
+                    "summary": "A CSV record exceeds the 16,384-byte limit.",
+                    "value": {
+                      "errorCode": "CSV_RECORD_TOO_LARGE",
+                      "message": "A CSV record exceeds the 16,384-byte limit.",
+                      "lineNumber": 1
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The file could not be saved or the import record could not be verified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "UPLOAD_STORAGE_FAILED": {
+                    "summary": "The uploaded file could not be saved.",
+                    "value": {
+                      "errorCode": "UPLOAD_STORAGE_FAILED",
+                      "message": "The uploaded file could not be saved."
+                    }
+                  },
+                  "IMPORT_REGISTRATION_FAILED": {
+                    "summary": "The import record could not be verified.",
+                    "value": {
+                      "errorCode": "IMPORT_REGISTRATION_FAILED",
+                      "message": "The import record could not be verified."
+                    }
+                  },
+                  "IMPORT_COMMIT_UNKNOWN": {
+                    "summary": "The import record could not be verified.",
+                    "value": {
+                      "errorCode": "IMPORT_COMMIT_UNKNOWN",
+                      "message": "The import record could not be verified."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start CSV import",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/imports/{id}": {
+      "get": {
+        "description": "Shows import status, timestamps, saved counters, and any error that stopped processing. The exact total is recorded after the end of the CSV is reached.",
+        "operationId": "getImport",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "UUID of the import whose summary, error list, or report is requested.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "735f4805-5dbf-491d-ac3f-155ced5d86ab"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Import summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportSummary"
+                },
+                "example": {
+                  "id": "735f4805-5dbf-491d-ac3f-155ced5d86ab",
+                  "fileName": "sample-customers.csv",
+                  "uploadedAt": "2026-01-01T10:00:00.000Z",
+                  "startedAt": "2026-01-01T10:00:02.000Z",
+                  "finishedAt": "2026-01-01T10:00:03.000Z",
+                  "status": "partially_completed",
+                  "totalRecords": 4,
+                  "processedRecords": 4,
+                  "successfulRecords": 2,
+                  "invalidRecords": 1,
+                  "duplicateRecords": 1,
+                  "failureCode": null,
+                  "failureLineNumber": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The import ID is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "INVALID_IMPORT_ID": {
+                    "summary": "The import ID must be a valid UUID.",
+                    "value": {
+                      "errorCode": "INVALID_IMPORT_ID",
+                      "message": "The import ID must be a valid UUID."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Demo authentication is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "DEMO_AUTH_REQUIRED": {
+                    "summary": "Demo authentication is required.",
+                    "value": {
+                      "statusCode": 401,
+                      "errorCode": "DEMO_AUTH_REQUIRED",
+                      "message": "Demo authentication is required."
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Indicates that the browser must use Basic Auth.",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "Basic realm=\"Bulk Data Pipeline Demo\", charset=\"UTF-8\""
+              }
+            }
+          },
+          "404": {
+            "description": "No import was found for this UUID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "IMPORT_NOT_FOUND": {
+                    "summary": "Import not found.",
+                    "value": {
+                      "errorCode": "IMPORT_NOT_FOUND",
+                      "message": "Import not found."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get import summary",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/imports/{id}/errors": {
+      "get": {
+        "description": "Lists saved errors in ascending logical record order. A row can be rejected for multiple reasons. Omit the cursor on the first page and use the returned nextCursor value on subsequent pages.",
+        "operationId": "listImportErrors",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "UUID of the import whose summary, error list, or report is requested.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "735f4805-5dbf-491d-ac3f-155ced5d86ab"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Logical record number from the previous response nextCursor value.",
+            "schema": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 1000001,
+              "example": 3
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Maximum number of records returned on one page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated row errors. Returns an empty items array when there are no errors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportErrorPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "recordNumber": 3,
+                      "lineNumber": 3,
+                      "category": "invalid",
+                      "reasons": [
+                        {
+                          "code": "EMAIL_REQUIRED",
+                          "message": "Email is required."
+                        }
+                      ]
+                    }
+                  ],
+                  "nextCursor": 3
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The import ID or pagination parameters are invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "INVALID_IMPORT_ID": {
+                    "summary": "The import ID must be a valid UUID.",
+                    "value": {
+                      "errorCode": "INVALID_IMPORT_ID",
+                      "message": "The import ID must be a valid UUID."
+                    }
+                  },
+                  "INVALID_IMPORT_ERRORS_QUERY": {
+                    "summary": "Only limit and cursor are supported. Limit must be 1–100 and cursor must be between 2 and 1,000,001.",
+                    "value": {
+                      "errorCode": "INVALID_IMPORT_ERRORS_QUERY",
+                      "message": "Only limit and cursor are supported. Limit must be 1–100 and cursor must be between 2 and 1,000,001."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Demo authentication is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "DEMO_AUTH_REQUIRED": {
+                    "summary": "Demo authentication is required.",
+                    "value": {
+                      "statusCode": 401,
+                      "errorCode": "DEMO_AUTH_REQUIRED",
+                      "message": "Demo authentication is required."
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Indicates that the browser must use Basic Auth.",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "Basic realm=\"Bulk Data Pipeline Demo\", charset=\"UTF-8\""
+              }
+            }
+          },
+          "404": {
+            "description": "No import was found for this UUID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "IMPORT_NOT_FOUND": {
+                    "summary": "Import not found.",
+                    "value": {
+                      "errorCode": "IMPORT_NOT_FOUND",
+                      "message": "Import not found."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "List row errors",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/imports/{id}/errors.csv": {
+      "get": {
+        "description": "Streams the error report for an import in a terminal state as UTF-8. The report includes the source line, logical record number, category, reason codes, and English descriptions. Multiple reasons are separated by commas in one cell.",
+        "operationId": "downloadImportErrors",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "UUID of the import whose summary, error list, or report is requested.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "735f4805-5dbf-491d-ac3f-155ced5d86ab"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Downloadable CSV. Returns only the header when there are no row errors.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "File name generated from the import UUID.",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "attachment; filename=\"import-735f4805-5dbf-491d-ac3f-155ced5d86ab-errors.csv\""
+              },
+              "Cache-Control": {
+                "description": "Prevents the browser and intermediary caches from storing the report.",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-store"
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "Source Line,Logical Record,category,Reason Codes,Descriptions\r\n3,3,invalid,EMAIL_REQUIRED,Email is required.\r\n4,4,duplicate,NATIONAL_ID_DUPLICATE,This National ID has already been recorded.\r\n"
+              }
+            }
+          },
+          "400": {
+            "description": "The import ID is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "INVALID_IMPORT_ID": {
+                    "summary": "The import ID must be a valid UUID.",
+                    "value": {
+                      "errorCode": "INVALID_IMPORT_ID",
+                      "message": "The import ID must be a valid UUID."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Demo authentication is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "DEMO_AUTH_REQUIRED": {
+                    "summary": "Demo authentication is required.",
+                    "value": {
+                      "statusCode": 401,
+                      "errorCode": "DEMO_AUTH_REQUIRED",
+                      "message": "Demo authentication is required."
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Indicates that the browser must use Basic Auth.",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "Basic realm=\"Bulk Data Pipeline Demo\", charset=\"UTF-8\""
+              }
+            }
+          },
+          "404": {
+            "description": "No import was found for this UUID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "IMPORT_NOT_FOUND": {
+                    "summary": "Import not found.",
+                    "value": {
+                      "errorCode": "IMPORT_NOT_FOUND",
+                      "message": "Import not found."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The import is pending or processing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "IMPORT_ERROR_REPORT_NOT_READY": {
+                    "summary": "The error report is available when the import reaches a terminal state.",
+                    "value": {
+                      "errorCode": "IMPORT_ERROR_REPORT_NOT_READY",
+                      "message": "The error report is available when the import reaches a terminal state."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Download the error report as CSV",
+        "tags": [
+          "Imports"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Bulk Data Pipeline API",
+    "description": "Upload CSV files, monitor background imports, and review row errors.",
+    "version": "0.1.0",
+    "contact": {}
+  },
+  "tags": [
+    {
+      "name": "Imports",
+      "description": "CSV uploads, import history, progress, and error reports."
+    },
+    {
+      "name": "System",
+      "description": "API availability check."
+    }
+  ],
+  "servers": [
+    {
+      "url": "/",
+      "description": "Application URL"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "DemoBasic": {
+        "type": "http",
+        "scheme": "basic",
+        "description": "Demo account username and password."
+      }
+    },
+    "schemas": {
+      "Health": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ],
+            "description": "Indicates that the API responds to HTTP requests."
+          }
+        },
+        "title": "API health status",
+        "required": [
+          "status"
+        ]
+      },
+      "ApiError": {
+        "type": "object",
+        "properties": {
+          "errorCode": {
+            "type": "string",
+            "description": "Stable error code for client-side handling.",
+            "example": "IMPORT_NOT_FOUND"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable error message.",
+            "example": "Import not found."
+          },
+          "lineNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Physical CSV line where the error occurred, if known.",
+            "example": 1
+          },
+          "statusCode": {
+            "type": "integer",
+            "description": "HTTP status code for authentication and origin check responses.",
+            "example": 401
+          }
+        },
+        "title": "API error response",
+        "required": [
+          "errorCode",
+          "message"
+        ]
+      },
+      "CustomerCsvRow": {
+        "type": "object",
+        "properties": {
+          "Customer ID": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Customer reference from the source system. It may be repeated.",
+            "example": "M-001"
+          },
+          "First Name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Customer first name.",
+            "example": "Sample"
+          },
+          "Last Name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Customer last name.",
+            "example": "Customer"
+          },
+          "National ID": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{10}$",
+            "description": "11 digits, not starting with zero. A row is a duplicate if the same value was recorded before.",
+            "example": "12345678901"
+          },
+          "Email": {
+            "type": "string",
+            "format": "email",
+            "pattern": "^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:[.][A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[.][A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$",
+            "maxLength": 254,
+            "description": "Required email address. The part before @ can contain up to 64 characters.",
+            "example": "sample@example.test"
+          },
+          "Phone": {
+            "type": "string",
+            "pattern": "^[+][0-9]{8,15}$",
+            "description": "8–15 digits after the + sign, with no spaces.",
+            "example": "+12025550123"
+          },
+          "Birth Date": {
+            "type": "string",
+            "format": "date",
+            "description": "Birth date in YYYY-MM-DD format. It cannot be after the created date.",
+            "example": "2000-01-01"
+          },
+          "Created Date": {
+            "type": "string",
+            "format": "date",
+            "description": "Source record date in YYYY-MM-DD format.",
+            "example": "2026-01-01"
+          }
+        },
+        "title": "Customer CSV row",
+        "description": "Eight columns for each customer row in the uploaded CSV file.",
+        "required": [
+          "Customer ID",
+          "First Name",
+          "Last Name",
+          "National ID",
+          "Email",
+          "Phone",
+          "Birth Date",
+          "Created Date"
+        ]
+      },
+      "ImportSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique ID of the import."
+          },
+          "fileName": {
+            "type": "string",
+            "description": "Name of the uploaded CSV file.",
+            "example": "sample-customers.csv"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "processing",
+              "completed",
+              "partially_completed",
+              "failed"
+            ],
+            "description": "pending means waiting, processing means in progress, completed means all records succeeded, partially_completed means some records were rejected, and failed means the import failed.",
+            "example": "partially_completed"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time the file was accepted, returned in UTC."
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Time processing started, or null if processing has not started."
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Time the import reached a terminal state, or null while it is active."
+          },
+          "totalRecords": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "Exact number of data records excluding the header. Null if the file was interrupted before its end or processing is still active."
+          },
+          "processedRecords": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "Total number of saved, successful, invalid, and duplicate records."
+          },
+          "successfulRecords": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "Number of records saved as new customers."
+          },
+          "invalidRecords": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "Number of records rejected for column count or field validation errors."
+          },
+          "duplicateRecords": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "Number of records rejected because the National ID was already recorded."
+          },
+          "failureCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+            "description": "Safe error code when an import-level error occurs."
+          },
+          "failureLineNumber": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Source CSV line for an import error, or null when unknown."
+          }
+        },
+        "title": "Import summary",
+        "description": "Import status, timestamps, and most recently saved progress.",
+        "required": [
+          "id",
+          "fileName",
+          "status",
+          "uploadedAt",
+          "startedAt",
+          "finishedAt",
+          "totalRecords",
+          "processedRecords",
+          "successfulRecords",
+          "invalidRecords",
+          "duplicateRecords",
+          "failureCode",
+          "failureLineNumber"
+        ]
+      },
+      "ImportHistoryPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Import summaries starting with the most recent upload.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportSummary"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Import ID to use as the cursor in the next request. Null on the last page."
+          }
+        },
+        "title": "Import history page",
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "ImportErrorReason": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable error code for client-side handling.",
+            "example": "EMAIL_REQUIRED"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable error message.",
+            "example": "Email is required."
+          }
+        },
+        "title": "Row error reason",
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "ImportRowError": {
+        "type": "object",
+        "properties": {
+          "recordNumber": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 1000001,
+            "description": "Logical CSV record number with the header counted as 1. The first data record is 2.",
+            "example": 3
+          },
+          "lineNumber": {
+            "type": "integer",
+            "minimum": 2,
+            "description": "Source line where the record begins. It can be greater than the record number when earlier fields span multiple lines.",
+            "example": 3
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "invalid",
+              "duplicate"
+            ],
+            "description": "invalid means a validation error; duplicate means the National ID was already recorded.",
+            "example": "invalid"
+          },
+          "reasons": {
+            "minItems": 1,
+            "description": "Reasons why the row was rejected.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportErrorReason"
+            }
+          }
+        },
+        "title": "CSV row error",
+        "required": [
+          "recordNumber",
+          "lineNumber",
+          "category",
+          "reasons"
+        ]
+      },
+      "ImportErrorPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Errors ordered by logical record number.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportRowError"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 2,
+            "maximum": 1000001,
+            "description": "Logical record number to use as the cursor in the next request. Null on the last page."
+          }
+        },
+        "title": "Row errors page",
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "ImportAccepted": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique ID of the import."
+          }
+        },
+        "title": "Accepted import",
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "DemoBasic": []
+    }
+  ]
+}

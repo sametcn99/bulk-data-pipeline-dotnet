@@ -1,0 +1,2462 @@
+--- a/src/BulkDataPipeline.Core/Csv.cs
++++ b/src/BulkDataPipeline.Core/Csv.cs
+@@ -1,4 +1,3 @@
+-using System.Buffers;
+ using System.Globalization;
+ using System.Text;
+ using System.Text.RegularExpressions;
+@@ -10,7 +9,7 @@
+     public int Line => line;
+ }
+ 
+-public readonly record struct Row(int Number, int Line, long Offset, int NextLine, string[] Fields);
++public record Row(int Number, int Line, long Offset, int NextLine, string[] Fields);
+ 
+ public record Checkpoint(long Offset, int NextLine, int[] Order, string Identity, int RecordNumber);
+ 
+@@ -31,51 +30,14 @@
+ 
+     public static int[] Columns(Row? header)
+     {
+-        if (header is not { Fields.Length: 8 } row)
++        if (header == null || header.Fields.Length != 8)
+             throw new CsvFailure("CSV_INVALID_HEADER", 1);
+-        var order = Header.Select(h => Array.IndexOf(row.Fields, h)).ToArray();
++        var order = Header.Select(h => Array.IndexOf(header.Fields, h)).ToArray();
+         if (order.Contains(-1))
+             throw new CsvFailure("CSV_INVALID_HEADER", 1);
+         return order;
+     }
+ 
+-    // Only consume a whole, unquoted, eight-column record already in this
+-    // block. All other cases use the original state machine (including a CRLF
+-    // split between blocks). A failed probe must not advance the checkpoint.
+-    static int SimpleRecord(ReadOnlySpan<byte> bytes, int line, out string[] fields)
+-    {
+-        fields = [];
+-        var end = bytes.IndexOfAny((byte)'\n', (byte)'"');
+-        if (end < 0 || bytes[end] != '\n')
+-            return 0;
+-        var data = bytes[..end];
+-        if (!data.IsEmpty && data[^1] == '\r')
+-            data = data[..^1];
+-        if (data.Length > 16384)
+-            return 0;
+-        Span<Range> columns = stackalloc Range[8];
+-        int count = 0;
+-        foreach (var range in data.Split((byte)','))
+-        {
+-            if (count == columns.Length)
+-                return 0;
+-            columns[count++] = range;
+-        }
+-        if (count != 8)
+-            return 0;
+-        fields = new string[8];
+-        try
+-        {
+-            for (int i = 0; i < 8; i++)
+-                fields[i] = Utf8.GetString(data[columns[i]]);
+-        }
+-        catch (DecoderFallbackException)
+-        {
+-            throw new CsvFailure("CSV_INVALID_ENCODING", line);
+-        }
+-        return end + 1;
+-    }
+-
+     // Count consumed bytes explicitly. FileStream may have already buffered later records.
+     public static IEnumerable<Row> Read(Stream stream, int number = 0, int line = 1)
+     {
+@@ -88,30 +50,11 @@
+             stream.Position = 3;
+         else if (number == 0)
+             stream.Position = 0;
+-        // Read blocks while counting only bytes actually consumed by the parser.
+-        // A checkpoint can lie inside a block, even between a split CR and LF.
+-        var buffer = new byte[64 * 1024];
+-        int cursor = 0,
+-            buffered = 0;
+-        long offset = stream.Position;
+-        int Next()
+-        {
+-            if (cursor == buffered)
+-            {
+-                buffered = stream.Read(buffer, 0, buffer.Length);
+-                cursor = 0;
+-                if (buffered == 0)
+-                    return -1;
+-            }
+-            offset++;
+-            return buffer[cursor++];
+-        }
+-
+         int start = line,
+             length = 0,
+             used = 0;
+         var field = new byte[16384];
+-        var fields = new List<string>(8);
++        var fields = new List<string>();
+         bool quoted = false,
+             closed = false;
+         void EndField()
+@@ -129,37 +72,16 @@
+         }
+         while (true)
+         {
+-            if (length == 0 && cursor < buffered)
+-            {
+-                int consumed = SimpleRecord(
+-                    buffer.AsSpan(cursor, buffered - cursor),
+-                    start,
+-                    out var simple
+-                );
+-                if (consumed > 0)
+-                {
+-                    if (++number > 1000001)
+-                        throw new CsvFailure("CSV_TOO_MANY_RECORDS", start);
+-                    offset += consumed;
+-                    cursor += consumed;
+-                    yield return new Row(number, start, offset, ++line, simple);
+-                    start = line;
+-                    continue;
+-                }
+-            }
+-            int ch = Next();
++            int ch = stream.ReadByte();
+             if (ch == -1 && length == 0)
+                 yield break;
+             if (!quoted && ch == 13)
+             {
+-                int following = Next();
+-                if (following == 10)
++                long afterCR = stream.Position;
++                if (stream.ReadByte() == 10)
+                     ch = 10;
+-                else if (following >= 0)
+-                {
+-                    cursor--;
+-                    offset--;
+-                }
++                else
++                    stream.Position = afterCR;
+             }
+             if (ch == -1 || (!quoted && ch == 10))
+             {
+@@ -168,7 +90,7 @@
+                 EndField();
+                 if (++number > 1000001)
+                     throw new CsvFailure("CSV_TOO_MANY_RECORDS", start);
+-                yield return new Row(number, start, offset, ++line, fields.ToArray());
++                yield return new Row(number, start, stream.Position, ++line, fields.ToArray());
+                 fields.Clear();
+                 length = 0;
+                 start = line;
+@@ -220,50 +142,12 @@
+         "BIRTH_DATE",
+         "CREATED_DATE",
+     ];
+-    static readonly Regex VisibleText = new(@"[^\s\p{Cf}\uFE00-\uFE0F]");
+-    const string AlphaNumeric = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+-    static readonly SearchValues<char> LocalChars = SearchValues.Create(
+-        AlphaNumeric + ".!#$%&'*+/=?^_`{|}~-"
++    const string Atom = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+";
++    const string Label = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
++    static readonly Regex Email = new(
++        $"^{Atom}([.]{Atom})*@{Label}([.]{Label})+$",
++        RegexOptions.NonBacktracking
+     );
+-    static readonly SearchValues<char> LabelChars = SearchValues.Create(AlphaNumeric + "-");
+-
+-    static bool IsEmail(ReadOnlySpan<char> value)
+-    {
+-        if (value.Length > 254)
+-            return false;
+-        int at = value.IndexOf('@');
+-        if (at is < 1 or > 64)
+-            return false;
+-        var local = value[..at];
+-        if (
+-            local[0] == '.'
+-            || local[^1] == '.'
+-            || local.Contains("..", StringComparison.Ordinal)
+-            || local.ContainsAnyExcept(LocalChars)
+-        )
+-            return false;
+-        var domain = value[(at + 1)..];
+-        int count = 0;
+-        foreach (var part in domain.Split('.'))
+-        {
+-            var label = domain[part];
+-            if (
+-                label.Length is 0 or > 63
+-                || label[0] == '-'
+-                || label[^1] == '-'
+-                || label.ContainsAnyExcept(LabelChars)
+-            )
+-                return false;
+-            count++;
+-        }
+-        return count >= 2;
+-    }
+-
+-    static readonly string[] Required = Keys.Select(k => k + "_REQUIRED").ToArray();
+-    static readonly string[] Invalid = Keys.Select(
+-            (k, i) => k + (i < 3 ? "_INVALID_CHARACTER" : "_INVALID_FORMAT")
+-        )
+-        .ToArray();
+ 
+     public static bool Unsafe(char c) =>
+         char.IsControl(c)
+@@ -276,56 +160,28 @@
+                 or >= '\u2066'
+                 and <= '\u2069';
+ 
+-    static bool HasControl(string text)
+-    {
+-        for (int i = 0; i < text.Length; i++)
+-        {
+-            var c = text[i];
+-            if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
+-                continue;
+-            if (c is not ('\n' or '\t') && Unsafe(c))
+-                return true;
+-        }
+-        return false;
+-    }
+-
+     public static (Customer? Customer, string[] Reasons) Validate(Guid id, string[] raw)
+     {
+         if (raw.Length != 8)
+             return (null, ["CSV_COLUMN_COUNT"]);
+-        // Keep the unmodified input for duplicate and invalid-row reports.
+-        // Most valid rows need neither a trimmed copy nor a reason collection.
+-        var v = raw;
+-        List<string>? errors = null;
+-        Span<DateOnly> dates = stackalloc DateOnly[2];
+-        bool bothDatesValid = true;
++        var v = raw.Select(x => x.Trim()).ToArray();
++        var errors = new List<string>();
++        var dates = new DateOnly[2];
+         for (int i = 0; i < 8; i++)
+         {
+-            var value = raw[i].Trim();
+-            if (i < 6 && value.Length != raw[i].Length)
++            var value = v[i];
++            var control = raw[i].Replace("\r\n", "").Any(c => c != '\n' && c != '\t' && Unsafe(c));
++            if (!control && value == "")
+             {
+-                if (ReferenceEquals(v, raw))
+-                    v = (string[])raw.Clone();
+-                v[i] = value;
+-            }
+-            var control = HasControl(raw[i]);
+-            if (!control && value.Length == 0)
+-            {
+-                (errors ??= new()).Add(Required[i]);
+-                if (i >= 6)
+-                    bothDatesValid = false;
++                errors.Add(Keys[i] + "_REQUIRED");
+                 continue;
+             }
+             bool ok = i switch
+             {
+-                < 3 => value.AsSpan().ContainsAnyInRange('!', '~') || VisibleText.IsMatch(value),
+-                3 => value.Length == 11
+-                    && value[0] != '0'
+-                    && !value.AsSpan().ContainsAnyExceptInRange('0', '9'),
+-                4 => IsEmail(value),
+-                5 => value.Length is >= 9 and <= 16
+-                    && value[0] == '+'
+-                    && !value.AsSpan(1).ContainsAnyExceptInRange('0', '9'),
++                < 3 => Regex.IsMatch(value, @"[^\s\p{Cf}\uFE00-\uFE0F]"),
++                3 => Regex.IsMatch(value, "^[1-9][0-9]{10}$"),
++                4 => value.Length <= 254 && value.IndexOf('@') <= 64 && Email.IsMatch(value),
++                5 => Regex.IsMatch(value, "^[+][0-9]{8,15}$"),
+                 _ => DateOnly.TryParseExact(
+                     value,
+                     "yyyy-MM-dd",
+@@ -334,14 +190,21 @@
+                     out dates[i - 6]
+                 ),
+             };
+-            if (i >= 6 && !ok)
+-                bothDatesValid = false;
+             if (control || !ok)
+-                (errors ??= new()).Add(Invalid[i]);
++                errors.Add(Keys[i] + (i < 3 ? "_INVALID_CHARACTER" : "_INVALID_FORMAT"));
+         }
+-        if (bothDatesValid && dates[0] > dates[1])
+-            (errors ??= new()).Add("BIRTH_DATE_AFTER_CREATED_DATE");
+-        if (errors != null)
++        if (
++            dates[0] > dates[1]
++            && DateOnly.TryParseExact(
++                v[7],
++                "yyyy-MM-dd",
++                CultureInfo.InvariantCulture,
++                DateTimeStyles.None,
++                out _
++            )
++        )
++            errors.Add("BIRTH_DATE_AFTER_CREATED_DATE");
++        if (errors.Count > 0)
+             return (null, errors.ToArray());
+         return (
+             new Customer
+--- a/src/BulkDataPipeline.Infrastructure/Persistence/Migrations/20261227232047_CustomerBatchView.Designer.cs
++++ /dev/null
+@@ -1,308 +0,0 @@
+-﻿// <auto-generated />
+-using System;
+-using Microsoft.EntityFrameworkCore;
+-using Microsoft.EntityFrameworkCore.Infrastructure;
+-using Microsoft.EntityFrameworkCore.Migrations;
+-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+-using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+-using Pipeline;
+-
+-#nullable disable
+-
+-namespace BulkDataPipeline.Infrastructure.Persistence.Migrations
+-{
+-    [DbContext(typeof(PipelineDbContext))]
+-    [Migration("20261227232047_CustomerBatchView")]
+-    partial class CustomerBatchView
+-    {
+-        /// <inheritdoc />
+-        protected override void BuildTargetModel(ModelBuilder modelBuilder)
+-        {
+-#pragma warning disable 612, 618
+-            modelBuilder
+-                .HasAnnotation("ProductVersion", "10.0.16")
+-                .HasAnnotation("Relational:MaxIdentifierLength", 63);
+-
+-            NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+-
+-            modelBuilder.Entity("Pipeline.Customer", b =>
+-                {
+-                    b.Property<long>("Id")
+-                        .ValueGeneratedOnAdd()
+-                        .HasColumnType("bigint")
+-                        .HasColumnName("id");
+-
+-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+-
+-                    b.Property<DateOnly>("BirthDate")
+-                        .HasColumnType("date")
+-                        .HasColumnName("birth_date");
+-
+-                    b.Property<DateOnly>("CreatedDate")
+-                        .HasColumnType("date")
+-                        .HasColumnName("created_date");
+-
+-                    b.Property<string>("CustomerId")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("customer_id");
+-
+-                    b.Property<string>("Email")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("email");
+-
+-                    b.Property<string>("FirstName")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("first_name");
+-
+-                    b.Property<Guid>("ImportId")
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("import_id");
+-
+-                    b.Property<string>("LastName")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("last_name");
+-
+-                    b.Property<string>("NationalId")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("national_id");
+-
+-                    b.Property<string>("Phone")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("phone");
+-
+-                    b.HasKey("Id");
+-
+-                    b.HasIndex("ImportId");
+-
+-                    b.HasIndex("NationalId")
+-                        .IsUnique();
+-
+-                    b.ToTable("customers", null, t =>
+-                        {
+-                            t.HasCheckConstraint("customer_format", "national_id ~ '^[1-9][0-9]{10}$' AND phone ~ '^[+][0-9]{8,15}$' AND birth_date<=created_date AND birth_date>=DATE '0001-01-01' AND created_date<=DATE '9999-12-31' AND length(email)<=254 AND first_name<>'' AND last_name<>'' AND customer_id<>''");
+-                        });
+-                });
+-
+-            modelBuilder.Entity("Pipeline.Import", b =>
+-                {
+-                    b.Property<Guid>("Id")
+-                        .ValueGeneratedOnAdd()
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("id");
+-
+-                    b.Property<int>("ActiveAttempt")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("active_attempt");
+-
+-                    b.Property<int>("DuplicateRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("duplicate_records");
+-
+-                    b.Property<string>("FailureCode")
+-                        .HasColumnType("text")
+-                        .HasColumnName("failure_code");
+-
+-                    b.Property<int?>("FailureLineNumber")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("failure_line_number");
+-
+-                    b.Property<string>("FileName")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("file_name");
+-
+-                    b.Property<long>("FileSizeBytes")
+-                        .HasColumnType("bigint")
+-                        .HasColumnName("file_size_bytes");
+-
+-                    b.Property<DateTime?>("FinishedAt")
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("finished_at");
+-
+-                    b.Property<int>("InvalidRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("invalid_records");
+-
+-                    b.Property<int>("LastRecordNumber")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("last_record_number");
+-
+-                    b.Property<DateTime?>("NextAttemptAt")
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("next_attempt_at");
+-
+-                    b.Property<int>("ProcessedRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("processed_records");
+-
+-                    b.Property<string>("ResumeState")
+-                        .HasColumnType("jsonb")
+-                        .HasColumnName("resume_state");
+-
+-                    b.Property<DateTime?>("StartedAt")
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("started_at");
+-
+-                    b.Property<string>("Status")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("status");
+-
+-                    b.Property<string>("StorageKey")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("storage_key");
+-
+-                    b.Property<int>("SuccessfulRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("successful_records");
+-
+-                    b.Property<int?>("TotalRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("total_records");
+-
+-                    b.Property<DateTime>("UploadedAt")
+-                        .ValueGeneratedOnAdd()
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("uploaded_at")
+-                        .HasDefaultValueSql("clock_timestamp()");
+-
+-                    b.Property<long>("Version")
+-                        .IsConcurrencyToken()
+-                        .HasColumnType("bigint")
+-                        .HasColumnName("version");
+-
+-                    b.HasKey("Id");
+-
+-                    b.HasIndex("Status", "NextAttemptAt");
+-
+-                    b.HasIndex("UploadedAt", "Id");
+-
+-                    b.ToTable("imports", null, t =>
+-                        {
+-                            t.HasCheckConstraint("balance", "processed_records BETWEEN 0 AND 1000000 AND processed_records = successful_records + invalid_records + duplicate_records AND least(successful_records,invalid_records,duplicate_records)>=0 AND last_record_number=processed_records+1 AND (total_records IS NULL OR total_records=processed_records)");
+-
+-                            t.HasCheckConstraint("source_file", "storage_key=id::text || '.csv' AND file_size_bytes BETWEEN 1 AND 536870912");
+-
+-                            t.HasCheckConstraint("workflow", "status IN ('pending','processing','failed','completed','partially_completed') AND (status='failed')=(failure_code IS NOT NULL) AND (finished_at IS NULL)=(status IN ('pending','processing')) AND (started_at IS NULL)=(active_attempt=0) AND active_attempt BETWEEN 0 AND 3 AND (status <> 'completed' OR (successful_records=processed_records AND processed_records>0)) AND (status <> 'partially_completed' OR (successful_records>0 AND successful_records<processed_records))");
+-                        });
+-                });
+-
+-            modelBuilder.Entity("Pipeline.ImportError", b =>
+-                {
+-                    b.Property<Guid>("ImportId")
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("import_id");
+-
+-                    b.Property<int>("RecordNumber")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("record_number");
+-
+-                    b.Property<string>("Category")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("category");
+-
+-                    b.Property<int>("LineNumber")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("line_number");
+-
+-                    b.PrimitiveCollection<string[]>("ReasonCodes")
+-                        .IsRequired()
+-                        .HasColumnType("text[]")
+-                        .HasColumnName("reason_codes");
+-
+-                    b.Property<string>("RejectedRecord")
+-                        .IsRequired()
+-                        .HasColumnType("jsonb")
+-                        .HasColumnName("rejected_record");
+-
+-                    b.HasKey("ImportId", "RecordNumber");
+-
+-                    b.ToTable("import_errors", null, t =>
+-                        {
+-                            t.HasCheckConstraint("error_shape", "category IN ('invalid','duplicate') AND cardinality(reason_codes)>0 AND record_number BETWEEN 2 AND 1000001 AND line_number>=record_number");
+-                        });
+-                });
+-
+-            modelBuilder.Entity("Pipeline.WorkerSlot", b =>
+-                {
+-                    b.Property<int>("Id")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("id");
+-
+-                    b.Property<DateTime?>("Expires")
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("expires");
+-
+-                    b.Property<Guid?>("ImportId")
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("import_id");
+-
+-                    b.Property<Guid?>("Token")
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("token");
+-
+-                    b.Property<long>("Version")
+-                        .IsConcurrencyToken()
+-                        .HasColumnType("bigint")
+-                        .HasColumnName("version");
+-
+-                    b.HasKey("Id");
+-
+-                    b.HasIndex("ImportId")
+-                        .IsUnique();
+-
+-                    b.ToTable("worker_slots", null, t =>
+-                        {
+-                            t.HasCheckConstraint("valid_slot", "id IN (1,2) AND (import_id IS NULL)=(token IS NULL) AND (expires IS NULL)=(token IS NULL)");
+-                        });
+-
+-                    b.HasData(
+-                        new
+-                        {
+-                            Id = 1,
+-                            Version = 0L
+-                        },
+-                        new
+-                        {
+-                            Id = 2,
+-                            Version = 0L
+-                        });
+-                });
+-
+-            modelBuilder.Entity("Pipeline.Customer", b =>
+-                {
+-                    b.HasOne("Pipeline.Import", null)
+-                        .WithMany()
+-                        .HasForeignKey("ImportId")
+-                        .OnDelete(DeleteBehavior.Restrict)
+-                        .IsRequired();
+-                });
+-
+-            modelBuilder.Entity("Pipeline.ImportError", b =>
+-                {
+-                    b.HasOne("Pipeline.Import", null)
+-                        .WithMany()
+-                        .HasForeignKey("ImportId")
+-                        .OnDelete(DeleteBehavior.Restrict)
+-                        .IsRequired();
+-                });
+-
+-            modelBuilder.Entity("Pipeline.WorkerSlot", b =>
+-                {
+-                    b.HasOne("Pipeline.Import", null)
+-                        .WithOne()
+-                        .HasForeignKey("Pipeline.WorkerSlot", "ImportId")
+-                        .OnDelete(DeleteBehavior.Restrict);
+-                });
+-#pragma warning restore 612, 618
+-        }
+-    }
+-}
+--- a/src/BulkDataPipeline.Infrastructure/Persistence/Migrations/20261227232047_CustomerBatchView.cs
++++ /dev/null
+@@ -1,63 +0,0 @@
+-﻿using Microsoft.EntityFrameworkCore.Migrations;
+-
+-#nullable disable
+-
+-namespace BulkDataPipeline.Infrastructure.Persistence.Migrations
+-{
+-    /// <inheritdoc />
+-    public partial class CustomerBatchView : Migration
+-    {
+-        /// <inheritdoc />
+-        protected override void Up(MigrationBuilder migrationBuilder)
+-        {
+-            migrationBuilder.Sql("""
+-                CREATE VIEW public.customer_batches AS
+-                SELECT NULL::uuid AS import_id, NULL::text[] AS customer_ids,
+-                       NULL::text[] AS first_names, NULL::text[] AS last_names,
+-                       NULL::text[] AS national_ids, NULL::text[] AS emails,
+-                       NULL::text[] AS phones, NULL::date[] AS birth_dates,
+-                       NULL::date[] AS created_dates WHERE FALSE;
+-
+-                CREATE FUNCTION public.write_customer_batch() RETURNS trigger
+-                LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
+-                DECLARE
+-                    n integer := cardinality(NEW.customer_ids);
+-                    written integer;
+-                BEGIN
+-                    IF n IS NULL OR n NOT BETWEEN 1 AND 4000
+-                       OR cardinality(NEW.first_names) IS DISTINCT FROM n
+-                       OR cardinality(NEW.last_names) IS DISTINCT FROM n
+-                       OR cardinality(NEW.national_ids) IS DISTINCT FROM n
+-                       OR cardinality(NEW.emails) IS DISTINCT FROM n
+-                       OR cardinality(NEW.phones) IS DISTINCT FROM n
+-                       OR cardinality(NEW.birth_dates) IS DISTINCT FROM n
+-                       OR cardinality(NEW.created_dates) IS DISTINCT FROM n THEN
+-                        RAISE EXCEPTION 'Invalid customer batch dimensions';
+-                    END IF;
+-                    INSERT INTO public.customers
+-                        (import_id,customer_id,first_name,last_name,national_id,email,phone,birth_date,created_date)
+-                    SELECT NEW.import_id, b.*
+-                    FROM unnest(NEW.customer_ids, NEW.first_names, NEW.last_names, NEW.national_ids,
+-                                NEW.emails, NEW.phones, NEW.birth_dates, NEW.created_dates) AS b;
+-                    GET DIAGNOSTICS written = ROW_COUNT;
+-                    IF written <> n THEN
+-                        RAISE EXCEPTION 'Incomplete customer batch';
+-                    END IF;
+-                    RETURN NEW;
+-                END;
+-                $$;
+-                CREATE TRIGGER insert_customer_batch INSTEAD OF INSERT ON public.customer_batches
+-                    FOR EACH ROW EXECUTE FUNCTION public.write_customer_batch();
+-                """);
+-        }
+-
+-        /// <inheritdoc />
+-        protected override void Down(MigrationBuilder migrationBuilder)
+-        {
+-            migrationBuilder.Sql("""
+-                DROP VIEW public.customer_batches;
+-                DROP FUNCTION public.write_customer_batch();
+-                """);
+-        }
+-    }
+-}
+--- a/src/BulkDataPipeline.Infrastructure/Persistence/Migrations/20261227233719_ImportErrorBatchView.Designer.cs
++++ /dev/null
+@@ -1,308 +0,0 @@
+-﻿// <auto-generated />
+-using System;
+-using Microsoft.EntityFrameworkCore;
+-using Microsoft.EntityFrameworkCore.Infrastructure;
+-using Microsoft.EntityFrameworkCore.Migrations;
+-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+-using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+-using Pipeline;
+-
+-#nullable disable
+-
+-namespace BulkDataPipeline.Infrastructure.Persistence.Migrations
+-{
+-    [DbContext(typeof(PipelineDbContext))]
+-    [Migration("20261227233719_ImportErrorBatchView")]
+-    partial class ImportErrorBatchView
+-    {
+-        /// <inheritdoc />
+-        protected override void BuildTargetModel(ModelBuilder modelBuilder)
+-        {
+-#pragma warning disable 612, 618
+-            modelBuilder
+-                .HasAnnotation("ProductVersion", "10.0.16")
+-                .HasAnnotation("Relational:MaxIdentifierLength", 63);
+-
+-            NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+-
+-            modelBuilder.Entity("Pipeline.Customer", b =>
+-                {
+-                    b.Property<long>("Id")
+-                        .ValueGeneratedOnAdd()
+-                        .HasColumnType("bigint")
+-                        .HasColumnName("id");
+-
+-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+-
+-                    b.Property<DateOnly>("BirthDate")
+-                        .HasColumnType("date")
+-                        .HasColumnName("birth_date");
+-
+-                    b.Property<DateOnly>("CreatedDate")
+-                        .HasColumnType("date")
+-                        .HasColumnName("created_date");
+-
+-                    b.Property<string>("CustomerId")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("customer_id");
+-
+-                    b.Property<string>("Email")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("email");
+-
+-                    b.Property<string>("FirstName")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("first_name");
+-
+-                    b.Property<Guid>("ImportId")
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("import_id");
+-
+-                    b.Property<string>("LastName")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("last_name");
+-
+-                    b.Property<string>("NationalId")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("national_id");
+-
+-                    b.Property<string>("Phone")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("phone");
+-
+-                    b.HasKey("Id");
+-
+-                    b.HasIndex("ImportId");
+-
+-                    b.HasIndex("NationalId")
+-                        .IsUnique();
+-
+-                    b.ToTable("customers", null, t =>
+-                        {
+-                            t.HasCheckConstraint("customer_format", "national_id ~ '^[1-9][0-9]{10}$' AND phone ~ '^[+][0-9]{8,15}$' AND birth_date<=created_date AND birth_date>=DATE '0001-01-01' AND created_date<=DATE '9999-12-31' AND length(email)<=254 AND first_name<>'' AND last_name<>'' AND customer_id<>''");
+-                        });
+-                });
+-
+-            modelBuilder.Entity("Pipeline.Import", b =>
+-                {
+-                    b.Property<Guid>("Id")
+-                        .ValueGeneratedOnAdd()
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("id");
+-
+-                    b.Property<int>("ActiveAttempt")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("active_attempt");
+-
+-                    b.Property<int>("DuplicateRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("duplicate_records");
+-
+-                    b.Property<string>("FailureCode")
+-                        .HasColumnType("text")
+-                        .HasColumnName("failure_code");
+-
+-                    b.Property<int?>("FailureLineNumber")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("failure_line_number");
+-
+-                    b.Property<string>("FileName")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("file_name");
+-
+-                    b.Property<long>("FileSizeBytes")
+-                        .HasColumnType("bigint")
+-                        .HasColumnName("file_size_bytes");
+-
+-                    b.Property<DateTime?>("FinishedAt")
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("finished_at");
+-
+-                    b.Property<int>("InvalidRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("invalid_records");
+-
+-                    b.Property<int>("LastRecordNumber")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("last_record_number");
+-
+-                    b.Property<DateTime?>("NextAttemptAt")
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("next_attempt_at");
+-
+-                    b.Property<int>("ProcessedRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("processed_records");
+-
+-                    b.Property<string>("ResumeState")
+-                        .HasColumnType("jsonb")
+-                        .HasColumnName("resume_state");
+-
+-                    b.Property<DateTime?>("StartedAt")
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("started_at");
+-
+-                    b.Property<string>("Status")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("status");
+-
+-                    b.Property<string>("StorageKey")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("storage_key");
+-
+-                    b.Property<int>("SuccessfulRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("successful_records");
+-
+-                    b.Property<int?>("TotalRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("total_records");
+-
+-                    b.Property<DateTime>("UploadedAt")
+-                        .ValueGeneratedOnAdd()
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("uploaded_at")
+-                        .HasDefaultValueSql("clock_timestamp()");
+-
+-                    b.Property<long>("Version")
+-                        .IsConcurrencyToken()
+-                        .HasColumnType("bigint")
+-                        .HasColumnName("version");
+-
+-                    b.HasKey("Id");
+-
+-                    b.HasIndex("Status", "NextAttemptAt");
+-
+-                    b.HasIndex("UploadedAt", "Id");
+-
+-                    b.ToTable("imports", null, t =>
+-                        {
+-                            t.HasCheckConstraint("balance", "processed_records BETWEEN 0 AND 1000000 AND processed_records = successful_records + invalid_records + duplicate_records AND least(successful_records,invalid_records,duplicate_records)>=0 AND last_record_number=processed_records+1 AND (total_records IS NULL OR total_records=processed_records)");
+-
+-                            t.HasCheckConstraint("source_file", "storage_key=id::text || '.csv' AND file_size_bytes BETWEEN 1 AND 536870912");
+-
+-                            t.HasCheckConstraint("workflow", "status IN ('pending','processing','failed','completed','partially_completed') AND (status='failed')=(failure_code IS NOT NULL) AND (finished_at IS NULL)=(status IN ('pending','processing')) AND (started_at IS NULL)=(active_attempt=0) AND active_attempt BETWEEN 0 AND 3 AND (status <> 'completed' OR (successful_records=processed_records AND processed_records>0)) AND (status <> 'partially_completed' OR (successful_records>0 AND successful_records<processed_records))");
+-                        });
+-                });
+-
+-            modelBuilder.Entity("Pipeline.ImportError", b =>
+-                {
+-                    b.Property<Guid>("ImportId")
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("import_id");
+-
+-                    b.Property<int>("RecordNumber")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("record_number");
+-
+-                    b.Property<string>("Category")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("category");
+-
+-                    b.Property<int>("LineNumber")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("line_number");
+-
+-                    b.PrimitiveCollection<string[]>("ReasonCodes")
+-                        .IsRequired()
+-                        .HasColumnType("text[]")
+-                        .HasColumnName("reason_codes");
+-
+-                    b.Property<string>("RejectedRecord")
+-                        .IsRequired()
+-                        .HasColumnType("jsonb")
+-                        .HasColumnName("rejected_record");
+-
+-                    b.HasKey("ImportId", "RecordNumber");
+-
+-                    b.ToTable("import_errors", null, t =>
+-                        {
+-                            t.HasCheckConstraint("error_shape", "category IN ('invalid','duplicate') AND cardinality(reason_codes)>0 AND record_number BETWEEN 2 AND 1000001 AND line_number>=record_number");
+-                        });
+-                });
+-
+-            modelBuilder.Entity("Pipeline.WorkerSlot", b =>
+-                {
+-                    b.Property<int>("Id")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("id");
+-
+-                    b.Property<DateTime?>("Expires")
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("expires");
+-
+-                    b.Property<Guid?>("ImportId")
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("import_id");
+-
+-                    b.Property<Guid?>("Token")
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("token");
+-
+-                    b.Property<long>("Version")
+-                        .IsConcurrencyToken()
+-                        .HasColumnType("bigint")
+-                        .HasColumnName("version");
+-
+-                    b.HasKey("Id");
+-
+-                    b.HasIndex("ImportId")
+-                        .IsUnique();
+-
+-                    b.ToTable("worker_slots", null, t =>
+-                        {
+-                            t.HasCheckConstraint("valid_slot", "id IN (1,2) AND (import_id IS NULL)=(token IS NULL) AND (expires IS NULL)=(token IS NULL)");
+-                        });
+-
+-                    b.HasData(
+-                        new
+-                        {
+-                            Id = 1,
+-                            Version = 0L
+-                        },
+-                        new
+-                        {
+-                            Id = 2,
+-                            Version = 0L
+-                        });
+-                });
+-
+-            modelBuilder.Entity("Pipeline.Customer", b =>
+-                {
+-                    b.HasOne("Pipeline.Import", null)
+-                        .WithMany()
+-                        .HasForeignKey("ImportId")
+-                        .OnDelete(DeleteBehavior.Restrict)
+-                        .IsRequired();
+-                });
+-
+-            modelBuilder.Entity("Pipeline.ImportError", b =>
+-                {
+-                    b.HasOne("Pipeline.Import", null)
+-                        .WithMany()
+-                        .HasForeignKey("ImportId")
+-                        .OnDelete(DeleteBehavior.Restrict)
+-                        .IsRequired();
+-                });
+-
+-            modelBuilder.Entity("Pipeline.WorkerSlot", b =>
+-                {
+-                    b.HasOne("Pipeline.Import", null)
+-                        .WithOne()
+-                        .HasForeignKey("Pipeline.WorkerSlot", "ImportId")
+-                        .OnDelete(DeleteBehavior.Restrict);
+-                });
+-#pragma warning restore 612, 618
+-        }
+-    }
+-}
+--- a/src/BulkDataPipeline.Infrastructure/Persistence/Migrations/20261227233719_ImportErrorBatchView.cs
++++ /dev/null
+@@ -1,63 +0,0 @@
+-﻿using Microsoft.EntityFrameworkCore.Migrations;
+-
+-#nullable disable
+-
+-namespace BulkDataPipeline.Infrastructure.Persistence.Migrations
+-{
+-    /// <inheritdoc />
+-    public partial class ImportErrorBatchView : Migration
+-    {
+-        /// <inheritdoc />
+-        protected override void Up(MigrationBuilder migrationBuilder)
+-        {
+-            migrationBuilder.Sql("""
+-                CREATE VIEW public.import_error_batches AS
+-                SELECT NULL::uuid AS import_id, NULL::integer[] AS record_numbers,
+-                       NULL::integer[] AS line_numbers, NULL::text[] AS categories,
+-                       NULL::text[] AS reason_sets, NULL::text[] AS rejected_records
+-                WHERE FALSE;
+-
+-                CREATE FUNCTION public.write_import_error_batch() RETURNS trigger
+-                LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
+-                DECLARE
+-                    n integer := cardinality(NEW.record_numbers);
+-                    written integer;
+-                BEGIN
+-                    IF n IS NULL OR n NOT BETWEEN 1 AND 4000
+-                       OR cardinality(NEW.line_numbers) IS DISTINCT FROM n
+-                       OR cardinality(NEW.categories) IS DISTINCT FROM n
+-                       OR cardinality(NEW.reason_sets) IS DISTINCT FROM n
+-                       OR cardinality(NEW.rejected_records) IS DISTINCT FROM n THEN
+-                        RAISE EXCEPTION 'Invalid import error batch dimensions';
+-                    END IF;
+-                    INSERT INTO public.import_errors
+-                        (import_id, record_number, line_number, category, reason_codes, rejected_record)
+-                    SELECT NEW.import_id, e.record_no, e.line_no, e.category,
+-                           string_to_array(e.reasons, ','), e.rejected::jsonb
+-                    FROM unnest(NEW.record_numbers, NEW.line_numbers, NEW.categories,
+-                                NEW.reason_sets, NEW.rejected_records)
+-                         AS e(record_no, line_no, category, reasons, rejected);
+-                    GET DIAGNOSTICS written = ROW_COUNT;
+-                    IF written <> n THEN
+-                        RAISE EXCEPTION 'Incomplete import error batch';
+-                    END IF;
+-                    RETURN NEW;
+-                END;
+-                $$;
+-
+-                CREATE TRIGGER insert_import_error_batch
+-                    INSTEAD OF INSERT ON public.import_error_batches
+-                    FOR EACH ROW EXECUTE FUNCTION public.write_import_error_batch();
+-                """);
+-        }
+-
+-        /// <inheritdoc />
+-        protected override void Down(MigrationBuilder migrationBuilder)
+-        {
+-            migrationBuilder.Sql("""
+-                DROP VIEW public.import_error_batches;
+-                DROP FUNCTION public.write_import_error_batch();
+-                """);
+-        }
+-    }
+-}
+--- a/src/BulkDataPipeline.Infrastructure/Persistence/Migrations/20261227235248_CustomerConflictView.Designer.cs
++++ /dev/null
+@@ -1,308 +0,0 @@
+-﻿// <auto-generated />
+-using System;
+-using Microsoft.EntityFrameworkCore;
+-using Microsoft.EntityFrameworkCore.Infrastructure;
+-using Microsoft.EntityFrameworkCore.Migrations;
+-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+-using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+-using Pipeline;
+-
+-#nullable disable
+-
+-namespace BulkDataPipeline.Infrastructure.Persistence.Migrations
+-{
+-    [DbContext(typeof(PipelineDbContext))]
+-    [Migration("20261227235248_CustomerConflictView")]
+-    partial class CustomerConflictView
+-    {
+-        /// <inheritdoc />
+-        protected override void BuildTargetModel(ModelBuilder modelBuilder)
+-        {
+-#pragma warning disable 612, 618
+-            modelBuilder
+-                .HasAnnotation("ProductVersion", "10.0.16")
+-                .HasAnnotation("Relational:MaxIdentifierLength", 63);
+-
+-            NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+-
+-            modelBuilder.Entity("Pipeline.Customer", b =>
+-                {
+-                    b.Property<long>("Id")
+-                        .ValueGeneratedOnAdd()
+-                        .HasColumnType("bigint")
+-                        .HasColumnName("id");
+-
+-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+-
+-                    b.Property<DateOnly>("BirthDate")
+-                        .HasColumnType("date")
+-                        .HasColumnName("birth_date");
+-
+-                    b.Property<DateOnly>("CreatedDate")
+-                        .HasColumnType("date")
+-                        .HasColumnName("created_date");
+-
+-                    b.Property<string>("CustomerId")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("customer_id");
+-
+-                    b.Property<string>("Email")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("email");
+-
+-                    b.Property<string>("FirstName")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("first_name");
+-
+-                    b.Property<Guid>("ImportId")
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("import_id");
+-
+-                    b.Property<string>("LastName")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("last_name");
+-
+-                    b.Property<string>("NationalId")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("national_id");
+-
+-                    b.Property<string>("Phone")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("phone");
+-
+-                    b.HasKey("Id");
+-
+-                    b.HasIndex("ImportId");
+-
+-                    b.HasIndex("NationalId")
+-                        .IsUnique();
+-
+-                    b.ToTable("customers", null, t =>
+-                        {
+-                            t.HasCheckConstraint("customer_format", "national_id ~ '^[1-9][0-9]{10}$' AND phone ~ '^[+][0-9]{8,15}$' AND birth_date<=created_date AND birth_date>=DATE '0001-01-01' AND created_date<=DATE '9999-12-31' AND length(email)<=254 AND first_name<>'' AND last_name<>'' AND customer_id<>''");
+-                        });
+-                });
+-
+-            modelBuilder.Entity("Pipeline.Import", b =>
+-                {
+-                    b.Property<Guid>("Id")
+-                        .ValueGeneratedOnAdd()
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("id");
+-
+-                    b.Property<int>("ActiveAttempt")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("active_attempt");
+-
+-                    b.Property<int>("DuplicateRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("duplicate_records");
+-
+-                    b.Property<string>("FailureCode")
+-                        .HasColumnType("text")
+-                        .HasColumnName("failure_code");
+-
+-                    b.Property<int?>("FailureLineNumber")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("failure_line_number");
+-
+-                    b.Property<string>("FileName")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("file_name");
+-
+-                    b.Property<long>("FileSizeBytes")
+-                        .HasColumnType("bigint")
+-                        .HasColumnName("file_size_bytes");
+-
+-                    b.Property<DateTime?>("FinishedAt")
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("finished_at");
+-
+-                    b.Property<int>("InvalidRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("invalid_records");
+-
+-                    b.Property<int>("LastRecordNumber")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("last_record_number");
+-
+-                    b.Property<DateTime?>("NextAttemptAt")
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("next_attempt_at");
+-
+-                    b.Property<int>("ProcessedRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("processed_records");
+-
+-                    b.Property<string>("ResumeState")
+-                        .HasColumnType("jsonb")
+-                        .HasColumnName("resume_state");
+-
+-                    b.Property<DateTime?>("StartedAt")
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("started_at");
+-
+-                    b.Property<string>("Status")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("status");
+-
+-                    b.Property<string>("StorageKey")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("storage_key");
+-
+-                    b.Property<int>("SuccessfulRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("successful_records");
+-
+-                    b.Property<int?>("TotalRecords")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("total_records");
+-
+-                    b.Property<DateTime>("UploadedAt")
+-                        .ValueGeneratedOnAdd()
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("uploaded_at")
+-                        .HasDefaultValueSql("clock_timestamp()");
+-
+-                    b.Property<long>("Version")
+-                        .IsConcurrencyToken()
+-                        .HasColumnType("bigint")
+-                        .HasColumnName("version");
+-
+-                    b.HasKey("Id");
+-
+-                    b.HasIndex("Status", "NextAttemptAt");
+-
+-                    b.HasIndex("UploadedAt", "Id");
+-
+-                    b.ToTable("imports", null, t =>
+-                        {
+-                            t.HasCheckConstraint("balance", "processed_records BETWEEN 0 AND 1000000 AND processed_records = successful_records + invalid_records + duplicate_records AND least(successful_records,invalid_records,duplicate_records)>=0 AND last_record_number=processed_records+1 AND (total_records IS NULL OR total_records=processed_records)");
+-
+-                            t.HasCheckConstraint("source_file", "storage_key=id::text || '.csv' AND file_size_bytes BETWEEN 1 AND 536870912");
+-
+-                            t.HasCheckConstraint("workflow", "status IN ('pending','processing','failed','completed','partially_completed') AND (status='failed')=(failure_code IS NOT NULL) AND (finished_at IS NULL)=(status IN ('pending','processing')) AND (started_at IS NULL)=(active_attempt=0) AND active_attempt BETWEEN 0 AND 3 AND (status <> 'completed' OR (successful_records=processed_records AND processed_records>0)) AND (status <> 'partially_completed' OR (successful_records>0 AND successful_records<processed_records))");
+-                        });
+-                });
+-
+-            modelBuilder.Entity("Pipeline.ImportError", b =>
+-                {
+-                    b.Property<Guid>("ImportId")
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("import_id");
+-
+-                    b.Property<int>("RecordNumber")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("record_number");
+-
+-                    b.Property<string>("Category")
+-                        .IsRequired()
+-                        .HasColumnType("text")
+-                        .HasColumnName("category");
+-
+-                    b.Property<int>("LineNumber")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("line_number");
+-
+-                    b.PrimitiveCollection<string[]>("ReasonCodes")
+-                        .IsRequired()
+-                        .HasColumnType("text[]")
+-                        .HasColumnName("reason_codes");
+-
+-                    b.Property<string>("RejectedRecord")
+-                        .IsRequired()
+-                        .HasColumnType("jsonb")
+-                        .HasColumnName("rejected_record");
+-
+-                    b.HasKey("ImportId", "RecordNumber");
+-
+-                    b.ToTable("import_errors", null, t =>
+-                        {
+-                            t.HasCheckConstraint("error_shape", "category IN ('invalid','duplicate') AND cardinality(reason_codes)>0 AND record_number BETWEEN 2 AND 1000001 AND line_number>=record_number");
+-                        });
+-                });
+-
+-            modelBuilder.Entity("Pipeline.WorkerSlot", b =>
+-                {
+-                    b.Property<int>("Id")
+-                        .HasColumnType("integer")
+-                        .HasColumnName("id");
+-
+-                    b.Property<DateTime?>("Expires")
+-                        .HasColumnType("timestamp with time zone")
+-                        .HasColumnName("expires");
+-
+-                    b.Property<Guid?>("ImportId")
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("import_id");
+-
+-                    b.Property<Guid?>("Token")
+-                        .HasColumnType("uuid")
+-                        .HasColumnName("token");
+-
+-                    b.Property<long>("Version")
+-                        .IsConcurrencyToken()
+-                        .HasColumnType("bigint")
+-                        .HasColumnName("version");
+-
+-                    b.HasKey("Id");
+-
+-                    b.HasIndex("ImportId")
+-                        .IsUnique();
+-
+-                    b.ToTable("worker_slots", null, t =>
+-                        {
+-                            t.HasCheckConstraint("valid_slot", "id IN (1,2) AND (import_id IS NULL)=(token IS NULL) AND (expires IS NULL)=(token IS NULL)");
+-                        });
+-
+-                    b.HasData(
+-                        new
+-                        {
+-                            Id = 1,
+-                            Version = 0L
+-                        },
+-                        new
+-                        {
+-                            Id = 2,
+-                            Version = 0L
+-                        });
+-                });
+-
+-            modelBuilder.Entity("Pipeline.Customer", b =>
+-                {
+-                    b.HasOne("Pipeline.Import", null)
+-                        .WithMany()
+-                        .HasForeignKey("ImportId")
+-                        .OnDelete(DeleteBehavior.Restrict)
+-                        .IsRequired();
+-                });
+-
+-            modelBuilder.Entity("Pipeline.ImportError", b =>
+-                {
+-                    b.HasOne("Pipeline.Import", null)
+-                        .WithMany()
+-                        .HasForeignKey("ImportId")
+-                        .OnDelete(DeleteBehavior.Restrict)
+-                        .IsRequired();
+-                });
+-
+-            modelBuilder.Entity("Pipeline.WorkerSlot", b =>
+-                {
+-                    b.HasOne("Pipeline.Import", null)
+-                        .WithOne()
+-                        .HasForeignKey("Pipeline.WorkerSlot", "ImportId")
+-                        .OnDelete(DeleteBehavior.Restrict);
+-                });
+-#pragma warning restore 612, 618
+-        }
+-    }
+-}
+--- a/src/BulkDataPipeline.Infrastructure/Persistence/Migrations/20261227235248_CustomerConflictView.cs
++++ /dev/null
+@@ -1,79 +0,0 @@
+-﻿using Microsoft.EntityFrameworkCore.Migrations;
+-
+-#nullable disable
+-
+-namespace BulkDataPipeline.Infrastructure.Persistence.Migrations
+-{
+-    /// <inheritdoc />
+-    public partial class CustomerConflictView : Migration
+-    {
+-        /// <inheritdoc />
+-        protected override void Up(MigrationBuilder migrationBuilder)
+-        {
+-            migrationBuilder.Sql("""
+-                CREATE VIEW public.customer_conflict_batches AS
+-                SELECT b.*, NULL::text[] AS conflicting_ids FROM public.customer_batches b;
+-
+-                CREATE FUNCTION public.write_customer_conflict_batch() RETURNS trigger
+-                LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
+-                DECLARE
+-                    n integer := cardinality(NEW.customer_ids);
+-                    inserted_ids text[];
+-                BEGIN
+-                    IF n IS NULL OR n NOT BETWEEN 1 AND 4000
+-                       OR cardinality(NEW.first_names) IS DISTINCT FROM n
+-                       OR cardinality(NEW.last_names) IS DISTINCT FROM n
+-                       OR cardinality(NEW.national_ids) IS DISTINCT FROM n
+-                       OR cardinality(NEW.emails) IS DISTINCT FROM n
+-                       OR cardinality(NEW.phones) IS DISTINCT FROM n
+-                       OR cardinality(NEW.birth_dates) IS DISTINCT FROM n
+-                       OR cardinality(NEW.created_dates) IS DISTINCT FROM n THEN
+-                        RAISE EXCEPTION 'Invalid customer batch dimensions';
+-                    END IF;
+-
+-                    WITH inserted AS (
+-                        INSERT INTO public.customers
+-                            (import_id,customer_id,first_name,last_name,national_id,email,phone,birth_date,created_date)
+-                        SELECT NEW.import_id,b.*
+-                        FROM unnest(NEW.customer_ids,NEW.first_names,NEW.last_names,NEW.national_ids,
+-                                    NEW.emails,NEW.phones,NEW.birth_dates,NEW.created_dates)
+-                        AS b(customer_id,first_name,last_name,national_id,email,phone,birth_date,created_date)
+-                        ORDER BY b.national_id COLLATE "C"
+-                        ON CONFLICT (national_id) DO NOTHING
+-                        RETURNING national_id
+-                    )
+-                    SELECT COALESCE(array_agg(national_id),ARRAY[]::text[]) INTO inserted_ids FROM inserted;
+-
+-                    NEW.conflicting_ids := ARRAY[]::text[];
+-                    IF cardinality(inserted_ids) <> n THEN
+-                        NEW.conflicting_ids := ARRAY(
+-                            SELECT unnest(NEW.national_ids) EXCEPT SELECT unnest(inserted_ids)
+-                        );
+-                        -- Do not count a malformed or suppressed insert as a duplicate.
+-                        -- This separate statement sees concurrent commits at READ COMMITTED.
+-                        IF cardinality(inserted_ids) + cardinality(NEW.conflicting_ids) <> n
+-                           OR (SELECT count(*) FROM public.customers
+-                               WHERE national_id = ANY(NEW.conflicting_ids)) <> cardinality(NEW.conflicting_ids) THEN
+-                            RAISE EXCEPTION 'Unreconciled customer batch';
+-                        END IF;
+-                    END IF;
+-                    RETURN NEW;
+-                END;
+-                $$;
+-
+-                CREATE TRIGGER insert_customer_conflict_batch
+-                    INSTEAD OF INSERT ON public.customer_conflict_batches
+-                    FOR EACH ROW EXECUTE FUNCTION public.write_customer_conflict_batch();
+-                """);
+-        }
+-
+-        /// <inheritdoc />
+-        protected override void Down(MigrationBuilder migrationBuilder)
+-        {
+-            migrationBuilder.Sql("""
+-                DROP VIEW public.customer_conflict_batches;
+-                DROP FUNCTION public.write_customer_conflict_batch();
+-                """);
+-        }
+-    }
+-}
+--- a/src/BulkDataPipeline.Infrastructure/PipelineDbContext.cs
++++ b/src/BulkDataPipeline.Infrastructure/PipelineDbContext.cs
+@@ -35,25 +35,14 @@
+     public static string Uploads =>
+         Path.GetFullPath(Environment.GetEnvironmentVariable("UPLOAD_DIR") ?? "uploads");
+ 
+-    public static void AddPipeline(
+-        this IServiceCollection services,
+-        Action<DbContextOptionsBuilder>? configure = null,
+-        int? maxBatchSize = null
+-    )
++    public static void AddPipeline(this IServiceCollection services)
+     {
+         AppContext.SetSwitch("Npgsql.DisableDateTimeInfinityConversions", true);
+-        services.AddPooledDbContextFactory<PipelineDbContext>(o =>
+-        {
++        services.AddDbContextFactory<PipelineDbContext>(o =>
+             o.UseNpgsql(
+                 Environment.GetEnvironmentVariable("ConnectionStrings__Pipeline")
+-                    ?? throw new InvalidOperationException("Missing database configuration"),
+-                provider =>
+-                {
+-                    if (maxBatchSize.HasValue)
+-                        provider.MaxBatchSize(maxBatchSize.Value);
+-                }
+-            );
+-            configure?.Invoke(o);
+-        });
++                    ?? throw new InvalidOperationException("Missing database configuration")
++            )
++        );
+     }
+ }
+--- a/src/BulkDataPipeline.Worker/AllocationSampler.cs
++++ /dev/null
+@@ -1,23 +0,0 @@
+-using System.Diagnostics.Tracing;
+-
+-namespace Pipeline;
+-
+-// Runtime events arrive on a dispatch thread. Correlate event timestamps
+-// with save windows offline, never with the listener's AsyncLocal context.
+-sealed class AllocationSampler : EventListener
+-{
+-    protected override void OnEventSourceCreated(EventSource source)
+-    {
+-        if (source.Name == "Microsoft-Windows-DotNETRuntime")
+-            EnableEvents(source, EventLevel.Verbose, (EventKeywords)1);
+-    }
+-
+-    protected override void OnEventWritten(EventWrittenEventArgs e)
+-    {
+-        if (e.EventId != 10 || e.PayloadNames is not { } names || e.Payload is not { } data)
+-            return;
+-        var index = names.IndexOf("TypeName");
+-        if (index >= 0 && data[index] is string name)
+-            Console.WriteLine($"ALLOC_TICK {e.TimeStamp.ToUniversalTime().Ticks} {name}");
+-    }
+-}
+--- a/src/BulkDataPipeline.Worker/BatchPolicy.cs
++++ /dev/null
+@@ -1,65 +0,0 @@
+-namespace Pipeline;
+-
+-enum DuplicateMode
+-{
+-    Preflight,
+-    Optimistic,
+-    Returning,
+-}
+-
+-sealed record BatchPolicy(int Size, bool ErrorBatches, DuplicateMode Duplicates)
+-{
+-    // An optimistic collision can simply mean an existing key. A verified
+-    // collision after preflight proves that another writer won a race.
+-    internal static DuplicateMode AfterConflict(DuplicateMode mode, bool setBased) =>
+-        mode switch
+-        {
+-            DuplicateMode.Optimistic => DuplicateMode.Preflight,
+-            DuplicateMode.Preflight when setBased => DuplicateMode.Returning,
+-            DuplicateMode.Preflight => DuplicateMode.Preflight,
+-            _ => throw new InvalidOperationException("Unexpected conflict in returning mode."),
+-        };
+-
+-    public static int? CommandLimit(string? value)
+-    {
+-        if (string.IsNullOrEmpty(value))
+-            return null;
+-        if (!int.TryParse(value, out int size) || size is < 1 or > 4000)
+-            throw new InvalidOperationException("EF_MAX_BATCH_SIZE must be 1–4000.");
+-        return size;
+-    }
+-
+-    public static BatchPolicy Load()
+-    {
+-        var configured = Environment.GetEnvironmentVariable("IMPORT_BATCH_SIZE") ?? "1000";
+-        var errorBatches = Environment.GetEnvironmentVariable("IMPORT_SET_BASED_ERRORS") switch
+-        {
+-            null or "" or "0" => false,
+-            "1" => true,
+-            _ => throw new InvalidOperationException("IMPORT_SET_BASED_ERRORS must be 0 or 1."),
+-        };
+-        if (errorBatches && Environment.GetEnvironmentVariable("IMPORT_SET_BASED") != "1")
+-            throw new InvalidOperationException(
+-                "IMPORT_SET_BASED_ERRORS requires IMPORT_SET_BASED=1."
+-            );
+-        if (!int.TryParse(configured, out int size) || size is < 1 or > 4000)
+-            throw new InvalidOperationException("IMPORT_BATCH_SIZE must be 1–4000.");
+-        var mode = Environment.GetEnvironmentVariable("IMPORT_DUPLICATE_MODE") switch
+-        {
+-            null or "" => Environment.GetEnvironmentVariable("IMPORT_OPTIMISTIC_INSERTS") == "1"
+-                ? DuplicateMode.Optimistic
+-                : DuplicateMode.Preflight,
+-            "preflight" => DuplicateMode.Preflight,
+-            "optimistic" => DuplicateMode.Optimistic,
+-            "returning" when Environment.GetEnvironmentVariable("IMPORT_SET_BASED") == "1" =>
+-                DuplicateMode.Returning,
+-            "returning" => throw new InvalidOperationException(
+-                "Returning mode requires IMPORT_SET_BASED=1."
+-            ),
+-            _ => throw new InvalidOperationException(
+-                "IMPORT_DUPLICATE_MODE must be preflight, optimistic or returning."
+-            ),
+-        };
+-        return new(size, errorBatches, mode);
+-    }
+-}
+--- a/src/BulkDataPipeline.Worker/BatchProfile.cs
++++ /dev/null
+@@ -1,197 +0,0 @@
+-using System.Diagnostics;
+-using System.Text.Json;
+-using Microsoft.EntityFrameworkCore;
+-using Microsoft.EntityFrameworkCore.Diagnostics;
+-
+-namespace Pipeline;
+-
+-// Only the async flow doing the batch write sees its counters, even with pooled
+-// contexts, simultaneous imports, and a separate heartbeat.
+-sealed class BatchProfile : IDisposable
+-{
+-    static readonly AsyncLocal<BatchProfile?> Active = new();
+-    static bool enabled;
+-    readonly long start = Stopwatch.GetTimestamp();
+-
+-    // Process-wide counters span async continuations. Use one active import
+-    // for allocation experiments. Parallel batches share overlapping windows.
+-    readonly long allocatedStart = GC.GetTotalAllocatedBytes(true);
+-    public long ValidationBytes,
+-        ClassificationBytes;
+-    public double ValidationMs;
+-    public int InvalidRows,
+-        DuplicateRows;
+-    public long TrackingBytes,
+-        SaveBytes;
+-
+-    public static ImportWindow? MeasureImport() => enabled ? new ImportWindow() : null;
+-
+-    public sealed class ImportWindow : IDisposable
+-    {
+-        readonly long allocated = GC.GetTotalAllocatedBytes(true);
+-        readonly int gen0 = GC.CollectionCount(0),
+-            gen1 = GC.CollectionCount(1),
+-            gen2 = GC.CollectionCount(2);
+-        readonly TimeSpan paused = GC.GetTotalPauseDuration();
+-
+-        long readStart,
+-            readAllocation,
+-            readBytes;
+-        double readMs;
+-
+-        // Measure only synchronous reads, framing and field permutation.
+-        // Reset after every await because the continuation can move threads.
+-        public void BeginRead()
+-        {
+-            readAllocation = GC.GetAllocatedBytesForCurrentThread();
+-            readStart = Stopwatch.GetTimestamp();
+-        }
+-
+-        public void EndRead()
+-        {
+-            readMs += Stopwatch.GetElapsedTime(readStart).TotalMilliseconds;
+-            readBytes += GC.GetAllocatedBytesForCurrentThread() - readAllocation;
+-        }
+-
+-        public void Dispose()
+-        {
+-            Console.WriteLine(
+-                "IMPORT_PROFILE "
+-                    + JsonSerializer.Serialize(
+-                        new
+-                        {
+-                            allocatedBytes = GC.GetTotalAllocatedBytes(true) - allocated,
+-                            readBytes,
+-                            readMs,
+-                            gen0 = GC.CollectionCount(0) - gen0,
+-                            gen1 = GC.CollectionCount(1) - gen1,
+-                            gen2 = GC.CollectionCount(2) - gen2,
+-                            pauseMs = (GC.GetTotalPauseDuration() - paused).TotalMilliseconds,
+-                            heapBytes = GC.GetGCMemoryInfo().HeapSizeBytes,
+-                        }
+-                    )
+-            );
+-        }
+-    }
+-
+-    long saveStart,
+-        executingStart,
+-        beforeFirstCommandBytes,
+-        inCommandBytes;
+-    bool firstCommand;
+-    long windowStart;
+-    readonly List<long[]> saveWindows = new();
+-
+-    public void Tracked(long start, long bytes)
+-    {
+-        TrackingMs += Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+-        TrackingBytes += GC.GetAllocatedBytesForCurrentThread() - bytes;
+-    }
+-
+-    public void BeginSave(long bytes)
+-    {
+-        saveStart = bytes;
+-        firstCommand = true;
+-        windowStart = DateTime.UtcNow.Ticks;
+-    }
+-
+-    public void EndSave(long bytes)
+-    {
+-        saveWindows.Add([windowStart, DateTime.UtcNow.Ticks]);
+-        SaveBytes += bytes - saveStart;
+-    }
+-
+-    int commands,
+-        writes,
+-        failures;
+-    double commandMs,
+-        writeMs;
+-    public double TrackingMs,
+-        SaveMs,
+-        TransactionMs;
+-    public int Attempts,
+-        Rows;
+-    public bool Committed;
+-
+-    public static void Configure(DbContextOptionsBuilder options)
+-    {
+-        enabled = Environment.GetEnvironmentVariable("IMPORT_PROFILE") == "1";
+-        if (!enabled)
+-            return;
+-        options.LogTo(
+-            (id, _) =>
+-                id == RelationalEventId.CommandExecuting
+-                || id == RelationalEventId.CommandExecuted
+-                || id == RelationalEventId.CommandError,
+-            data =>
+-            {
+-                if (Active.Value is not { } p)
+-                    return;
+-                if (data is CommandEventData { CommandSource: CommandSource.SaveChanges })
+-                {
+-                    var bytes = GC.GetTotalAllocatedBytes(true);
+-                    if (data.EventId == RelationalEventId.CommandExecuting)
+-                    {
+-                        p.executingStart = bytes;
+-                        if (p.firstCommand)
+-                            p.beforeFirstCommandBytes += bytes - p.saveStart;
+-                        p.firstCommand = false;
+-                    }
+-                    else
+-                        p.inCommandBytes += bytes - p.executingStart;
+-                }
+-                if (data is CommandErrorEventData)
+-                    p.failures++;
+-                if (data is not CommandExecutedEventData e)
+-                    return;
+-                p.commands++;
+-                p.commandMs += e.Duration.TotalMilliseconds;
+-                if (e.CommandSource == CommandSource.SaveChanges)
+-                {
+-                    p.writes++;
+-                    p.writeMs += e.Duration.TotalMilliseconds;
+-                }
+-            }
+-        );
+-    }
+-
+-    public static BatchProfile? Begin(int rows) =>
+-        enabled ? Active.Value = new BatchProfile { Rows = rows } : null;
+-
+-    public void Dispose()
+-    {
+-        Active.Value = null;
+-        Console.WriteLine(
+-            "BATCH_PROFILE "
+-                + JsonSerializer.Serialize(
+-                    new
+-                    {
+-                        Rows,
+-                        Attempts,
+-                        Committed,
+-                        commands,
+-                        writes,
+-                        failures,
+-                        commandMs,
+-                        writeMs,
+-                        ValidationMs,
+-                        ValidationBytes,
+-                        ClassificationBytes,
+-                        InvalidRows,
+-                        DuplicateRows,
+-                        TrackingBytes,
+-                        SaveBytes,
+-                        beforeFirstCommandBytes,
+-                        inCommandBytes,
+-                        otherSaveBytes = SaveBytes - beforeFirstCommandBytes - inCommandBytes,
+-                        saveWindows,
+-                        writerBytes = GC.GetTotalAllocatedBytes(true) - allocatedStart,
+-                        TrackingMs,
+-                        SaveMs,
+-                        TransactionMs,
+-                        totalMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds,
+-                    }
+-                )
+-        );
+-    }
+-}
+--- a/src/BulkDataPipeline.Worker/BatchWriter.cs
++++ b/src/BulkDataPipeline.Worker/BatchWriter.cs
+@@ -1,39 +1,23 @@
+-using System.Diagnostics;
+ using System.Text.Json;
+ using Microsoft.EntityFrameworkCore;
+ 
+ namespace Pipeline;
+ 
+-class BatchWriter(IDbContextFactory<PipelineDbContext> factory, BatchPolicy policy)
++class BatchWriter(IDbContextFactory<PipelineDbContext> factory)
+ {
+-    // Return the strategy for the next batch of this import attempt only.
+-    public async Task<DuplicateMode> Save(
+-        Lease l,
+-        List<Row> rows,
+-        DuplicateMode mode,
+-        Checkpoint cp,
+-        CancellationToken ct
+-    )
++    public async Task Save(Lease l, List<Row> rows, Checkpoint cp, CancellationToken ct)
+     {
+-        using var profile = BatchProfile.Begin(rows.Count);
+         var j = l.Job;
+-        long validationStart = Stopwatch.GetTimestamp();
+-        long validationBytes = profile == null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+-        var batch = new ValidatedBatch(j.Id, rows);
+-        if (profile != null)
+-        {
+-            profile.ValidationBytes = GC.GetAllocatedBytesForCurrentThread() - validationBytes;
+-            profile.ValidationMs = Stopwatch.GetElapsedTime(validationStart).TotalMilliseconds;
+-        }
+-        // Even without the views, retry only when the number of candidates
+-        // strictly decreases. The input batch bounds the number of retries.
+-        int previousCandidateCount = rows.Count + 1;
+-        while (true)
++        var candidates = rows.Select(row => (row, validation: Csv.Validate(j.Id, row.Fields)))
++            .ToArray();
++        var ids = candidates
++            .Select(x => x.validation.Customer?.NationalId)
++            .OfType<string>()
++            .Distinct()
++            .ToArray();
++        for (int retry = 0; ; retry++)
+         {
+             await using var db = await factory.CreateDbContextAsync(ct);
+-            if (profile != null)
+-                profile.Attempts++;
+-            var transactionStart = Stopwatch.GetTimestamp();
+             await using var tx = await db.Database.BeginTransactionAsync(ct);
+             if (
+                 await LeaseStore
+@@ -42,50 +26,66 @@
+                 != 1
+             )
+                 throw new OperationCanceledException();
+-            HashSet<string>? existing = null;
+-            if (mode == DuplicateMode.Preflight)
+-            {
+-                var ids = batch.NationalIds();
+-                existing = await db
+-                    .Customers.Where(c => ids.Contains(c.NationalId))
+-                    .Select(c => c.NationalId)
+-                    .ToHashSetAsync(ct);
+-            }
+-            long classificationBytes = profile == null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+-            var selection = batch.Classify(existing);
+-            var winners = selection.Winners;
+-            var errors = selection.Errors;
+-            var invalid = selection.Invalid;
+-            if (profile != null)
+-            {
+-                profile.ClassificationBytes +=
+-                    GC.GetAllocatedBytesForCurrentThread() - classificationBytes;
+-                profile.InvalidRows = invalid;
+-                profile.DuplicateRows = errors.Count - invalid;
++            var existing = await db
++                .Customers.Where(c => ids.Contains(c.NationalId))
++                .Select(c => c.NationalId)
++                .ToHashSetAsync(ct);
++            var winners = new Dictionary<string, Customer>();
++            var errors = new List<ImportError>();
++            int invalid = 0;
++            foreach (var (r, v) in candidates)
++            {
++                if (
++                    v.Customer is { } c
++                    && !existing.Contains(c.NationalId)
++                    && winners.TryAdd(c.NationalId, c)
++                )
++                    continue;
++                if (v.Customer == null)
++                    invalid++;
++                var fields = r.Fields.Select(x => x.Replace('\0', '�')).ToArray();
++                errors.Add(
++                    new()
++                    {
++                        ImportId = j.Id,
++                        LineNumber = r.Line,
++                        RecordNumber = r.Number,
++                        Category = v.Customer == null ? "invalid" : "duplicate",
++                        ReasonCodes = v.Customer == null ? v.Reasons : ["NATIONAL_ID_DUPLICATE"],
++                        RejectedRecord =
++                            fields.Length == 8
++                                ? JsonSerializer.Serialize(
++                                    new
++                                    {
++                                        customerId = fields[0],
++                                        firstName = fields[1],
++                                        lastName = fields[2],
++                                        nationalId = fields[3],
++                                        email = fields[4],
++                                        phone = fields[5],
++                                        birthDate = fields[6],
++                                        createdDate = fields[7],
++                                    }
++                                )
++                                : JsonSerializer.Serialize(fields),
++                    }
++                );
+             }
++            db.Customers.AddRange(
++                winners.Values.OrderBy(c => c.NationalId, StringComparer.Ordinal)
++            );
++            db.Errors.AddRange(errors);
+             try
+             {
+-                await WriteSelection(db, j.Id, batch, selection, mode, profile, ct);
++                await db.SaveChangesAsync(ct);
+             }
+-            catch (DbUpdateException)
+-                when (mode != DuplicateMode.Returning
+-                    && winners.Count > 0
+-                    && winners.Count < previousCandidateCount
+-                )
++            catch (DbUpdateException) when (retry < 2)
+             {
+                 await tx.RollbackAsync(ct);
+                 await using var verify = await factory.CreateDbContextAsync(ct);
+                 var attempted = winners.Keys.ToArray();
+                 if (!await verify.Customers.AnyAsync(c => attempted.Contains(c.NationalId), ct))
+                     throw;
+-                // Verify a committed winner before treating any DbUpdateException
+-                // as a collision. Atomic conflict handling closes the lookup-to-save
+-                // race when a preflight itself lost to a concurrent writer.
+-                previousCandidateCount = winners.Count;
+-                mode = BatchPolicy.AfterConflict(
+-                    mode,
+-                    db.Model.FindEntityType(typeof(CustomerConflictBatch)) != null
+-                );
+                 foreach (var c in winners.Values)
+                     c.Id = 0;
+                 continue;
+@@ -95,8 +95,7 @@
+                 success = winners.Count,
+                 duplicates = errors.Count - invalid;
+             if (
+-                success + errors.Count != rows.Count
+-                || last != j.LastRecordNumber + rows.Count
++                last != j.LastRecordNumber + rows.Count
+                 || await LeaseStore
+                     .Current(db, j)
+                     .ExecuteUpdateAsync(
+@@ -119,106 +118,8 @@
+             )
+                 throw new InvalidOperationException();
+             await tx.CommitAsync(ct);
+-            if (profile != null)
+-            {
+-                profile.Committed = true;
+-                profile.TransactionMs = Stopwatch
+-                    .GetElapsedTime(transactionStart)
+-                    .TotalMilliseconds;
+-            }
+             j.LastRecordNumber = last;
+-            return mode;
+-        }
+-    }
+-
+-    async Task WriteSelection(
+-        PipelineDbContext db,
+-        Guid id,
+-        ValidatedBatch batch,
+-        BatchSelection selection,
+-        DuplicateMode mode,
+-        BatchProfile? profile,
+-        CancellationToken ct
+-    )
+-    {
+-        var winners = selection.Winners;
+-        var errors = selection.Errors;
+-        // Only new entities are tracked in this batch. Progress is written with
+-        // conditional updates, and the context is discarded after the transaction.
+-        long trackingBytes = profile == null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+-        var trackingStart = Stopwatch.GetTimestamp();
+-        db.ChangeTracker.AutoDetectChangesEnabled = false;
+-        CustomerConflictBatch? projection = null;
+-        bool returning = mode == DuplicateMode.Returning;
+-        if (winners.Count > 0)
+-        {
+-            if (returning)
+-            {
+-                projection = new CustomerConflictBatch(id, winners.Values);
+-                db.Add(projection);
+-            }
+-            else if (db.Model.FindEntityType(typeof(CustomerBatch)) != null)
+-                db.Add(new CustomerBatch(id, winners.Values));
+-            else
+-                db.Customers.AddRange(
+-                    winners.Values.OrderBy(c => c.NationalId, StringComparer.Ordinal)
+-                );
+-        }
+-        if (projection != null)
+-        {
+-            profile?.Tracked(trackingStart, trackingBytes);
+-            // Materialize the generated conflict list before building the
+-            // error batch. Both saves remain in the checkpoint transaction.
+-            await Persist(db, profile, ct, accept: true);
+-            db.ChangeTracker.Clear();
+-            var conflicts = projection.ConflictingIds
+-                ?? throw new InvalidOperationException("Missing conflict result.");
+-            if (conflicts.Length > 0)
+-            {
+-                long conflictBytes = profile == null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+-                batch.Reconcile(selection, conflicts);
+-                if (profile != null)
+-                {
+-                    profile.ClassificationBytes +=
+-                        GC.GetAllocatedBytesForCurrentThread() - conflictBytes;
+-                    profile.DuplicateRows = errors.Count - selection.Invalid;
+-                }
+-            }
+-            trackingBytes = profile == null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+-            trackingStart = Stopwatch.GetTimestamp();
+-        }
+-        if (errors.Count > 0)
+-        {
+-            if (policy.ErrorBatches)
+-                db.Add(new ImportErrorBatch(id, errors));
+-            else
+-                db.Errors.AddRange(errors);
+-        }
+-        profile?.Tracked(trackingStart, trackingBytes);
+-        if (!returning || errors.Count > 0)
+-            await Persist(db, profile, ct);
+-    }
+-
+-    static async Task Persist(
+-        PipelineDbContext db,
+-        BatchProfile? profile,
+-        CancellationToken ct,
+-        bool accept = false
+-    )
+-    {
+-        profile?.BeginSave(GC.GetTotalAllocatedBytes(true));
+-        var start = Stopwatch.GetTimestamp();
+-        try
+-        {
+-            await db.SaveChangesAsync(acceptAllChangesOnSuccess: accept, cancellationToken: ct);
+-        }
+-        finally
+-        {
+-            if (profile != null)
+-            {
+-                profile.SaveMs += Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+-                profile.EndSave(GC.GetTotalAllocatedBytes(true));
+-            }
++            return;
+         }
+     }
+ }
+--- a/src/BulkDataPipeline.Worker/BulkDataPipeline.Worker.csproj
++++ b/src/BulkDataPipeline.Worker/BulkDataPipeline.Worker.csproj
+@@ -2,5 +2,4 @@
+ <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App"/></ItemGroup>
+ <ItemGroup>
+   <ProjectReference Include="../../src/BulkDataPipeline.Infrastructure/BulkDataPipeline.Infrastructure.csproj" />
+-</ItemGroup><ItemGroup><InternalsVisibleTo Include="BulkDataPipeline.Tests" /></ItemGroup>
+-</Project>
+\ No newline at end of file
++</ItemGroup></Project>
+\ No newline at end of file
+--- a/src/BulkDataPipeline.Worker/CustomerBatch.cs
++++ /dev/null
+@@ -1,84 +0,0 @@
+-using System.Text.Json;
+-using Microsoft.EntityFrameworkCore;
+-
+-// A write-only projection. The migration owns the view and its INSERT trigger.
+-namespace Pipeline;
+-
+-internal abstract class CustomerBatchData
+-{
+-    public Guid ImportId { get; protected set; }
+-    public string[] CustomerIds { get; protected set; } = [];
+-    public string[] FirstNames { get; protected set; } = [];
+-    public string[] LastNames { get; protected set; } = [];
+-    public string[] NationalIds { get; protected set; } = [];
+-    public string[] Emails { get; protected set; } = [];
+-    public string[] Phones { get; protected set; } = [];
+-    public DateOnly[] BirthDates { get; protected set; } = [];
+-    public DateOnly[] CreatedDates { get; protected set; } = [];
+-
+-    protected CustomerBatchData() { }
+-
+-    protected CustomerBatchData(Guid importId, Dictionary<string, Customer>.ValueCollection winners)
+-    {
+-        // Acquire unique keys in a consistent order across concurrent imports.
+-        // Ordered inputs need neither a sorting buffer nor a second customer array.
+-        var sorted = winners.ToArray();
+-        for (int i = 1; i < sorted.Length; i++)
+-        {
+-            if (string.CompareOrdinal(sorted[i - 1].NationalId, sorted[i].NationalId) <= 0)
+-                continue;
+-            Array.Sort(sorted, static (a, b) => string.CompareOrdinal(a.NationalId, b.NationalId));
+-            break;
+-        }
+-        ImportId = importId;
+-        CustomerIds = Array.ConvertAll(sorted, c => c.CustomerId);
+-        FirstNames = Array.ConvertAll(sorted, c => c.FirstName);
+-        LastNames = Array.ConvertAll(sorted, c => c.LastName);
+-        NationalIds = Array.ConvertAll(sorted, c => c.NationalId);
+-        Emails = Array.ConvertAll(sorted, c => c.Email);
+-        Phones = Array.ConvertAll(sorted, c => c.Phone);
+-        BirthDates = Array.ConvertAll(sorted, c => c.BirthDate);
+-        CreatedDates = Array.ConvertAll(sorted, c => c.CreatedDate);
+-    }
+-
+-    // These are independent entity types sharing only unmapped CLR properties.
+-    // Both mappings must be available to a worker that encounters a race.
+-    public static void Configure(ModelBuilder model)
+-    {
+-        ConfigureView<CustomerBatch>(model, "customer_batches");
+-        ConfigureView<CustomerConflictBatch>(model, "customer_conflict_batches");
+-        model.Entity<CustomerConflictBatch>().Property(c => c.ConflictingIds).ValueGeneratedOnAdd();
+-    }
+-
+-    static void ConfigureView<T>(ModelBuilder model, string view)
+-        where T : CustomerBatchData
+-    {
+-        var entity = model.Entity<T>();
+-        entity.ToTable(view, "public", t => t.ExcludeFromMigrations());
+-        entity.HasKey(c => c.ImportId);
+-        entity.Property(c => c.ImportId).ValueGeneratedNever();
+-        foreach (var property in entity.Metadata.GetProperties())
+-            property.SetColumnName(JsonNamingPolicy.SnakeCaseLower.ConvertName(property.Name));
+-    }
+-}
+-
+-internal sealed class CustomerBatch : CustomerBatchData
+-{
+-    private CustomerBatch() { }
+-
+-    public CustomerBatch(Guid importId, Dictionary<string, Customer>.ValueCollection winners)
+-        : base(importId, winners) { }
+-}
+-
+-internal sealed class CustomerConflictBatch : CustomerBatchData
+-{
+-    public string[]? ConflictingIds { get; private set; }
+-
+-    private CustomerConflictBatch() { }
+-
+-    public CustomerConflictBatch(
+-        Guid importId,
+-        Dictionary<string, Customer>.ValueCollection winners
+-    )
+-        : base(importId, winners) { }
+-}
+--- a/src/BulkDataPipeline.Worker/ImportErrorBatch.cs
++++ /dev/null
+@@ -1,55 +0,0 @@
+-using System.Text.Json;
+-using Microsoft.EntityFrameworkCore;
+-
+-namespace Pipeline;
+-
+-// The public API continues to read ordinary ImportError rows. Only the
+-// worker's insert model projects a nonempty list onto this write-only view.
+-internal sealed class ImportErrorBatch
+-{
+-    public Guid ImportId { get; private set; }
+-    public int[] RecordNumbers { get; private set; } = [];
+-    public int[] LineNumbers { get; private set; } = [];
+-    public string[] Categories { get; private set; } = [];
+-    public string[] ReasonSets { get; private set; } = [];
+-    public string[] RejectedRecords { get; private set; } = [];
+-
+-    private ImportErrorBatch() { }
+-
+-    public ImportErrorBatch(Guid importId, List<ImportError> errors)
+-    {
+-        ImportId = importId;
+-        RecordNumbers = new int[errors.Count];
+-        LineNumbers = new int[errors.Count];
+-        Categories = new string[errors.Count];
+-        ReasonSets = new string[errors.Count];
+-        RejectedRecords = new string[errors.Count];
+-        for (var i = 0; i < errors.Count; i++)
+-        {
+-            var e = errors[i];
+-            // Only machine-generated reason identifiers use this separator.
+-            // Raw fields remain JSON so commas, quotes and line breaks survive.
+-            if (
+-                e.ImportId != importId
+-                || e.ReasonCodes.Length == 0
+-                || Array.Exists(e.ReasonCodes, c => string.IsNullOrEmpty(c) || c.Contains(','))
+-            )
+-                throw new ArgumentException("Invalid error projection.", nameof(errors));
+-            RecordNumbers[i] = e.RecordNumber;
+-            LineNumbers[i] = e.LineNumber;
+-            Categories[i] = e.Category;
+-            ReasonSets[i] = string.Join(',', e.ReasonCodes);
+-            RejectedRecords[i] = e.RejectedRecord;
+-        }
+-    }
+-
+-    public static void Configure(ModelBuilder model)
+-    {
+-        var entity = model.Entity<ImportErrorBatch>();
+-        entity.ToTable("import_error_batches", "public", t => t.ExcludeFromMigrations());
+-        entity.HasKey(c => c.ImportId);
+-        entity.Property(c => c.ImportId).ValueGeneratedNever();
+-        foreach (var p in entity.Metadata.GetProperties())
+-            p.SetColumnName(JsonNamingPolicy.SnakeCaseLower.ConvertName(p.Name));
+-    }
+-}
+--- a/src/BulkDataPipeline.Worker/ImportProcessor.cs
++++ b/src/BulkDataPipeline.Worker/ImportProcessor.cs
+@@ -1,10 +1,9 @@
+ namespace Pipeline;
+ 
+-class ImportProcessor(BatchWriter writer, BatchPolicy policy)
++class ImportProcessor(BatchWriter writer)
+ {
+     public async Task Process(Lease l, CancellationToken ct)
+     {
+-        using var measurement = BatchProfile.MeasureImport();
+         var j = l.Job;
+         if (j.StorageKey != $"{j.Id}.csv")
+             throw new UnauthorizedAccessException();
+@@ -24,48 +23,41 @@
+         using var rows = Csv.Read(file, cp == null ? 0 : j.LastRecordNumber, cp?.NextLine ?? 1)
+             .GetEnumerator();
+         var order = cp?.Order ?? Csv.Columns(rows.MoveNext() ? rows.Current : null);
+-        var canonical = order.SequenceEqual(Enumerable.Range(0, 8));
+-        // Keep the decision local to this import, even when both slots run.
+-        var duplicateMode = policy.Duplicates;
+-        var batch = new List<Row>(policy.Size);
++        var batch = new List<Row>();
+         async Task Flush()
+         {
+-            measurement?.EndRead();
+             var end = batch[^1];
+             CheckSource();
+-            duplicateMode = await writer.Save(
++            await writer.Save(
+                 l,
+                 batch,
+-                duplicateMode,
+                 new(end.Offset, end.NextLine, order, identity, end.Number),
+                 ct
+             );
+             start = end.Offset;
+             batch.Clear();
+-            measurement?.BeginRead();
+         }
+ 
+-        measurement?.BeginRead();
+         while (rows.MoveNext())
+         {
+             ct.ThrowIfCancellationRequested();
+             var row = rows.Current;
+             if (batch.Count > 0 && row.Offset - start > 2097152)
+                 await Flush();
+-            if (!canonical && row.Fields.Length == 8)
+-            {
+-                var fields = new string[8];
+-                for (int i = 0; i < fields.Length; i++)
+-                    fields[i] = row.Fields[order[i]];
+-                row = row with { Fields = fields };
+-            }
+-            batch.Add(row);
+-            if (batch.Count == policy.Size || row.Number == 1000001)
++            batch.Add(
++                row.Fields.Length == 8
++                    ? row with
++                    {
++                        Fields = order.Select(k => row.Fields[k]).ToArray(),
++                    }
++                    : row
++            );
++            if (batch.Count == 1000 || row.Number == 1000001)
+                 await Flush();
+         }
+         if (batch.Count > 0)
+             await Flush();
+-        measurement?.EndRead();
++
+         CheckSource();
+     }
+ }
+--- a/src/BulkDataPipeline.Worker/InsertModel.cs
++++ /dev/null
+@@ -1,30 +0,0 @@
+-using Microsoft.EntityFrameworkCore;
+-using Microsoft.EntityFrameworkCore.Infrastructure;
+-
+-namespace Pipeline;
+-
+-// The worker never consumes generated customer IDs. Existing PostgreSQL
+-// identity defaults still populate them. The API and migrations retain the
+-// normal primary key mapping. NationalId is required and unique in PostgreSQL.
+-public class InsertModel(ModelCustomizerDependencies dependencies)
+-    : RelationalModelCustomizer(dependencies)
+-{
+-    public override void Customize(ModelBuilder model, DbContext context)
+-    {
+-        base.Customize(model, context);
+-        var customers = model.Entity<Customer>();
+-        customers.HasKey(c => c.NationalId);
+-        customers.Ignore(c => c.Id);
+-    }
+-}
+-
+-public sealed class SetBasedModel(ModelCustomizerDependencies dependencies)
+-    : InsertModel(dependencies)
+-{
+-    public override void Customize(ModelBuilder model, DbContext context)
+-    {
+-        base.Customize(model, context);
+-        CustomerBatchData.Configure(model);
+-        ImportErrorBatch.Configure(model);
+-    }
+-}
+--- a/src/BulkDataPipeline.Worker/Program.cs
++++ b/src/BulkDataPipeline.Worker/Program.cs
+@@ -1,31 +1,12 @@
+-using Microsoft.EntityFrameworkCore;
+-using Microsoft.EntityFrameworkCore.Infrastructure;
+ using Microsoft.Extensions.DependencyInjection;
+ using Microsoft.Extensions.Hosting;
+ using Microsoft.Extensions.Logging;
+ using Pipeline;
+ 
+-using var sampler =
+-    Environment.GetEnvironmentVariable("IMPORT_PROFILE") == "1"
+-    && Environment.GetEnvironmentVariable("IMPORT_ALLOCATIONS") == "1"
+-        ? new AllocationSampler()
+-        : null;
+-var policy = BatchPolicy.Load();
+ var host = Host.CreateApplicationBuilder(args);
+ host.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
+-host.Services.AddPipeline(
+-    options =>
+-    {
+-        if (Environment.GetEnvironmentVariable("IMPORT_SET_BASED") == "1")
+-            options.ReplaceService<IModelCustomizer, SetBasedModel>();
+-        else if (Environment.GetEnvironmentVariable("IMPORT_INSERT_MODEL") == "1")
+-            options.ReplaceService<IModelCustomizer, InsertModel>();
+-        BatchProfile.Configure(options);
+-    },
+-    BatchPolicy.CommandLimit(Environment.GetEnvironmentVariable("EF_MAX_BATCH_SIZE"))
+-);
++host.Services.AddPipeline();
+ host.Services.AddSingleton(LeasePolicy.Load());
+-host.Services.AddSingleton(policy);
+ host.Services.AddSingleton<LeaseStore>();
+ host.Services.AddSingleton<BatchWriter>();
+ host.Services.AddSingleton<ImportProcessor>();
+--- a/src/BulkDataPipeline.Worker/ValidatedBatch.cs
++++ /dev/null
+@@ -1,109 +0,0 @@
+-using System.Text.Json;
+-
+-namespace Pipeline;
+-
+-internal sealed record BatchSelection(
+-    Dictionary<string, Customer> Winners,
+-    List<ImportError> Errors,
+-    int Invalid
+-);
+-
+-// Validation is immutable across retries. Classification can change after
+-// a competing import commits. Keep the original fields for rejected records.
+-internal sealed class ValidatedBatch
+-{
+-    readonly Guid importId;
+-    readonly IReadOnlyList<Row> rows;
+-    readonly (Customer? Customer, string[] Reasons)[] candidates;
+-
+-    public ValidatedBatch(Guid importId, IReadOnlyList<Row> rows)
+-    {
+-        this.importId = importId;
+-        this.rows = rows;
+-        candidates = new (Customer?, string[])[rows.Count];
+-        for (int i = 0; i < rows.Count; i++)
+-            candidates[i] = Csv.Validate(importId, rows[i].Fields);
+-    }
+-
+-    public string[] NationalIds() =>
+-        candidates
+-            .Select(x => x.Customer?.NationalId)
+-            .OfType<string>()
+-            .Distinct(StringComparer.Ordinal)
+-            .ToArray();
+-
+-    public BatchSelection Classify(HashSet<string>? existing)
+-    {
+-        var winners = new Dictionary<string, Customer>(
+-            rows.Count - (existing?.Count ?? 0),
+-            StringComparer.Ordinal
+-        );
+-        var errors = new List<ImportError>();
+-        int invalid = 0;
+-        for (int i = 0; i < candidates.Length; i++)
+-        {
+-            var v = candidates[i];
+-            if (
+-                v.Customer is { } c
+-                && existing?.Contains(c.NationalId) != true
+-                && winners.TryAdd(c.NationalId, c)
+-            )
+-                continue;
+-            if (v.Customer == null)
+-                invalid++;
+-            errors.Add(Reject(importId, rows[i], v.Customer == null ? v.Reasons : null));
+-        }
+-        return new(winners, errors, invalid);
+-    }
+-
+-    public void Reconcile(BatchSelection selection, string[] conflicts)
+-    {
+-        // Only the first valid occurrence was sent to PostgreSQL. Later
+-        // occurrences have already been classified as in-file duplicates.
+-        var ids = new HashSet<string>(conflicts, StringComparer.Ordinal);
+-        if (ids.Count != conflicts.Length || !ids.IsSubsetOf(selection.Winners.Keys))
+-            throw new InvalidOperationException("Invalid or repeated conflict key.");
+-        for (int i = 0; i < candidates.Length; i++)
+-        {
+-            if (
+-                candidates[i].Customer is { } c
+-                && ids.Remove(c.NationalId)
+-                && selection.Winners.Remove(c.NationalId)
+-            )
+-                selection.Errors.Add(Reject(importId, rows[i], null));
+-        }
+-        if (ids.Count != 0)
+-            throw new InvalidOperationException("Unexpected conflict key.");
+-    }
+-
+-    static ImportError Reject(Guid id, Row r, string[]? reasons)
+-    {
+-        var fields = r.Fields;
+-        if (Array.Exists(fields, f => f.Contains('\0')))
+-            fields = Array.ConvertAll(fields, f => f.Replace('\0', '�'));
+-        return new ImportError()
+-        {
+-            ImportId = id,
+-            LineNumber = r.Line,
+-            RecordNumber = r.Number,
+-            Category = reasons != null ? "invalid" : "duplicate",
+-            ReasonCodes = reasons ?? ["NATIONAL_ID_DUPLICATE"],
+-            RejectedRecord =
+-                fields.Length == 8
+-                    ? JsonSerializer.Serialize(
+-                        new
+-                        {
+-                            customerId = fields[0],
+-                            firstName = fields[1],
+-                            lastName = fields[2],
+-                            nationalId = fields[3],
+-                            email = fields[4],
+-                            phone = fields[5],
+-                            birthDate = fields[6],
+-                            createdDate = fields[7],
+-                        }
+-                    )
+-                    : JsonSerializer.Serialize(fields),
+-        };
+-    }
+-}
