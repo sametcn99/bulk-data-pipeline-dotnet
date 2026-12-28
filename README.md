@@ -2,6 +2,8 @@
 
 An independent ASP.NET Core 10 and EF Core 10 implementation of [bulk-data-pipeline at 9191414](https://github.com/sametcn99/bulk-data-pipeline/tree/9191414a17bbb63926b62f03bbabf151d395a073). The API and worker use separate processes. PostgreSQL 18.7 stores imports, customers, row errors and two worker leases. The React client and CSV fixtures come from the reference project.
 
+[NestJS repository](https://github.com/sametcn99/bulk-data-pipeline) · [Compare the implementations](#comparison-with-nestjs)
+
 ## Run the local demo
 
 Use the .NET 10.0.4xx SDK, Bun 1.4, Node 24 and Docker Compose on Linux. Build the UI and publish the two hosts before starting Compose. Only the loopback API port is exposed. Use synthetic data. The app retains source files and rejected values.
@@ -79,6 +81,48 @@ For the Chromium check, run `bash scripts/publish.sh`, install the browser with 
 
 GitHub Actions runs build, migration drift, unit and integration checks. Manual dispatch also exercises the default 60-second lease.
 
+## Comparison with NestJS
+
+The [original NestJS project](https://github.com/sametcn99/bulk-data-pipeline) and this port share the React client, CSV fixtures and import API. Both commit customers, rejected rows and a resume checkpoint in one transaction per batch.
+
+| Design choice | [NestJS worker](https://github.com/sametcn99/bulk-data-pipeline/blob/main/src/imports/repositories/import-batches.repository.ts) | [.NET worker](src/BulkDataPipeline.Worker/BatchWriter.cs) |
+| --- | --- | --- |
+| Scheduling | BullMQ with a PostgreSQL backend | Two worker slots with renewable PostgreSQL leases |
+| Customer writes | The default `unnest` query skips conflicts and returns inserted IDs. | EF Core tracks individual rows by default. The optional batch writer sends typed arrays to views created by EF migrations. |
+| Rejected rows | TypeORM inserts each batch’s collected errors. | The optional error view expands the batch into rows in PostgreSQL. |
+| Duplicate handling | The worker compares candidates with the IDs PostgreSQL accepted. | Optimistic mode skips the first lookup. A confirmed collision enables preflight checks. A further race switches the attempt to atomic conflict handling. |
+
+### Local benchmark results
+
+On a shuffled million rows, **.NET averaged 22.81 s and NestJS 24.52 s**. That works out to 43,839 versus 40,788 input rows/s, or 7.5% higher throughput for .NET. NestJS used less worker CPU time on this file, averaging 6.75 s versus 7.62 s. Worker CPU excludes the API and PostgreSQL.
+
+| Workload | NestJS | .NET |
+| --- | ---: | ---: |
+| 1M shuffled customers | 24.52 s | 22.81 s |
+| 100k rows, 90% already stored | 3.52 s | 2.38 s |
+| 100k rows, 80% invalid | 2.64 s | 1.40 s |
+| 8 × 250k rows, two active files | 35.63 s | 28.55 s |
+| 1M rows, fresh worker | 24.16 s | 20.44 s |
+| 1M rows, same worker again | 25.14 s | 14.53 s |
+| 8 × 250k rows, worker killed once | 99.12 s | 88.47 s |
+
+The first three rows match the checks and indexes on the customer and error tables. The remaining tests keep each project’s schema. The fresh-worker test replaces only the worker and clears business data before each upload. Process startup is excluded. Each time is the mean of two observations except for the single forced restart per stack.
+
+**Recovery order matters.** Both workers used 60-second leases. In the restart test, .NET reclaimed the interrupted files first and resumed them after about 60 s. BullMQ processed the six waiting files first and resumed the interrupted pair after about 89 s. Both finished with 1.5M saved customers and 500k duplicate rejections. The delay includes queue scheduling.
+
+**Test conditions.** On 28 December 2026, [NestJS on Bun 1.4.4](https://github.com/sametcn99/bulk-data-pipeline/tree/9191414a17bbb63926b62f03bbabf151d395a073) and [ASP.NET Core 10 in Release mode](https://github.com/sametcn99/bulk-data-pipeline-dotnet/tree/2146dd9717c4c49a7d17f8dd3b576bad61a93eca) ran one at a time on the same workstation. The .NET results use the [optional batched customer and error writers](#batched-errors-and-concurrent-imports), optimistic duplicate handling and automatic statement preparation. Both stacks used identical synthetic inputs, CPU assignments, 1,000-row batches and PostgreSQL 18.7 with a 2 GiB limit. Timing starts at HTTP upload and ends at the first observed terminal status. CSV downloads are separate.
+
+**Why the writer matters.** In a [separate clean-data test](scripts/benchmark/README.md#local-results-from-28-december-2026), switching the tuned .NET worker from per-customer writes to a batch view raised throughput from 25,281 to 54,160 rows/s. NestJS reached 46,989 rows/s in that test. Both EF strategies sent 1,000 write commands per million customers, but PostgreSQL executed 1,000,000 inserts for tracked rows and 1,000 for the view.
+
+These local samples compare specific configurations. They are separate from GitHub Actions results. Only completed runs are shown. The 5M, 10M and 20M starting table sizes remain unmeasured.
+
+[Individual measurements](docs/import-comparison-2026-12-28.csv) · [Benchmark setup and reproduction](scripts/benchmark/README.md#duplicate-loads-random-keys-and-worker-recovery)
+
+### Where to improve
+
+- **.NET** — Profile first-use costs before adding a startup warm-up. The first million averaged 20.44 s and the repeat averaged 14.53 s. Measure JIT, EF model initialization and connection preparation separately. For overlapping uploads, track how often a confirmed race switches a batch from preflight to atomic conflict handling.
+- **NestJS** — Compare the existing TypeORM error insert with an array-based insert on the 80% invalid fixture. Time rejected-record serialization and database writes separately, then check that both exports match byte for byte.
+
 ## Performance
 
 The [matched benchmark](scripts/benchmark/README.md) runs both APIs and workers against isolated PostgreSQL instances using identical input bytes, CPU assignments, batch size, warm-up and status polling. It includes the original .NET build for comparison, plus an optional automatic statement preparation experiment. The worker reads CSV in 64 KiB blocks, tracks consumed byte offsets for recovery, skips column remapping when the header is canonical, and uses pooled contexts with insert-only change tracking for batch saves. All application database access stays in EF Core.
@@ -140,7 +184,7 @@ See [growing-table benchmarks](scripts/benchmark/README.md#growing-tables-and-sa
 
 ## Batched errors and concurrent imports
 
-After publishing and setting the demo credentials, use the batch profile with one of the three duplicate modes. The migration service must complete before the new worker starts. The example selects the preflight strategy.
+After publishing and setting the demo credentials, use the batch profile with one of the three duplicate modes. The migration service must complete before the new worker starts. The example selects the preflight strategy. To use the configuration from the [NestJS comparison](#comparison-with-nestjs), replace `preflight` with `optimistic`.
 
 ```bash
 DB_MAX_AUTO_PREPARE=64 IMPORT_DUPLICATE_MODE=preflight \
@@ -177,15 +221,9 @@ The reader decodes complete, unquoted eight-field lines directly from a 64 KiB b
 
 For the revised workload matrix, use the [controlled comparison and reproduction guide](scripts/benchmark/README.md#duplicate-loads-random-keys-and-worker-recovery). It covers shuffled keys, growing indexes, duplicate and invalid loads, cold workers, two simultaneous processing slots, forced worker loss and separate allocation profiles. Performance timings exclude diagnostic runs. Keep the selected configuration explicit when comparing results.
 
-### What made imports faster
+### Allocation profiles
 
-The main saving is doing less work for each row. With ordinary inserts, one EF write command can still contain 1,000 separate SQL inserts. A batch view lets EF track one projection instead. PostgreSQL expands its typed arrays into rows in one insert. The same change applies separately to rejected records. Customers, rejections and progress still commit together.
-
-In the 28 December 2026 local comparison, the two runs per stack with matched customer and error table checks and indexes averaged 22.81 seconds for optimistic EF and 24.52 seconds for NestJS on a shuffled million. The eight-file test averaged 28.55 seconds and 35.63 seconds respectively. All four worker-loss exercises recovered 1.5 million stored customers and 500,000 duplicate rejections. A collision found in an earlier build exhausted retries. The updated worker escalates after a confirmed preflight race, and the final runs passed.
-
-With the writer held constant, the revised CSV reader and validator reduced measured worker allocations from 1,090.24 MB to 865.72 MB per clean million. In a separate 100,000-row diagnostic with 80,000 invalid records, using the error view reduced PostgreSQL error inserts from 80,000 to 100 and allocations during saves from 798.40 MB to 3.85 MB. These are cumulative allocation counters.
-
-Use optimistic mode for predominantly new keys. Preflight avoids expected uniqueness failures on repeat loads. Returning mode can handle competing writers from the first batch. The base configuration remains unchanged. These results cover a small local sample. The extended matrix was stopped before the growing-table and remaining repeat and profile runs. The full benchmark scripts remain available separately.
+On a clean million-row file, the fast CSV reader and validator reduced cumulative worker allocations from 1,090.24 MB to 865.72 MB with the same writer. In a separate 100,000-row test with 80,000 rejections, both error writers issued 100 EF write commands. PostgreSQL executed 80,000 error inserts with tracked entities and 100 with the batch view. Allocations during `SaveChangesAsync` fell from 798.40 MB to 3.85 MB. These diagnostic runs are excluded from the timings above.
 
 ## Scope of local verification
 
